@@ -142,8 +142,14 @@ export function TradingViewMetricChart({ title, points, formatter, showPeak = fa
         live ? t("Still updating with each heartbeat.") : null
       ].filter(Boolean).join("\n");
       tooltip.style.display = "block";
-      tooltip.style.left = `${Math.max(8, Math.min(event.point.x + 12, element.clientWidth - tooltip.offsetWidth - 8))}px`;
-      tooltip.style.top = `${Math.max(8, Math.min(event.point.y + 12, element.clientHeight - tooltip.offsetHeight - 8))}px`;
+      // Pinned to the top and kept beside the crosshair, never over it, so the hovered point stays visible.
+      // event.point.x is measured from the plot, which starts after the left price axis.
+      const x = event.point.x + chart.priceScale("left").width();
+      const gap = 16, width = tooltip.offsetWidth;
+      const right = x + gap;
+      const left = right + width <= element.clientWidth - 8 ? right : x - gap - width;
+      tooltip.style.left = `${Math.max(8, left)}px`;
+      tooltip.style.top = "8px";
     });
     const begin = () => { dragging.current = true; };
     const end = () => { dragging.current = false; pending.current?.(); pending.current = null; };

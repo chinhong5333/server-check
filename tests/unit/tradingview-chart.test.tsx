@@ -14,7 +14,7 @@ beforeEach(() => {
     data: () => stored, createPriceLine: mocks.priceLine };
   mocks.addSeries.mockImplementation(() => series);
   mocks.create.mockReturnValue({ addSeries: mocks.addSeries, applyOptions: mocks.apply,
-    remove: mocks.remove, subscribeCrosshairMove: mocks.crosshair, timeScale: () => ({
+    remove: mocks.remove, subscribeCrosshairMove: mocks.crosshair, priceScale: () => ({ width: () => 50 }), timeScale: () => ({
       subscribeVisibleTimeRangeChange: vi.fn(), getVisibleRange: mocks.range, getVisibleLogicalRange: mocks.logical,
       setVisibleRange: mocks.setRange, setVisibleLogicalRange: mocks.setLogical }) });
 });
@@ -41,7 +41,11 @@ it("shows floating hover details and hides them when the pointer leaves", () => 
   hover({time:1,point:{x:100,y:100},seriesData:new Map([[series,{value:42}]])});
   expect(tooltip.style.display).toBe("block");
   expect(tooltip.textContent).toContain("RAM: 42%");
-  expect(tooltip.style.left).toBe("112px");
+  expect(tooltip.style.left).toBe("166px");
+  expect(tooltip.style.top).toBe("8px");
+  Object.defineProperty(tooltip, "offsetWidth", {value:150});
+  hover({time:1,point:{x:300,y:100},seriesData:new Map([[series,{value:42}]])});
+  expect(tooltip.style.left).toBe("184px");
   expect(view.container.querySelector(".tradingview-caption")?.textContent).not.toContain("42%");
   hover({seriesData:new Map()});
   expect(tooltip.style.display).toBe("none");
