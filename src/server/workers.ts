@@ -11,7 +11,8 @@ import { recordAgentCondition, resolveAgentCondition } from "./services/incident
 import { purgeExpiredHistory, RETENTION_INTERVAL_MS } from "./services/retention.js";
 import { agentAwaitingMaintenanceResume, agentInMaintenance, cancelMaintenanceNotifications } from "./services/maintenance.js";
 import { processMaintenanceWindows } from "./services/maintenance-lifecycle.js";
-import { formatServerUptime, SERVER_RESTART_INCIDENT_TYPE } from "../shared/uptime.js";
+import { SERVER_RESTART_INCIDENT_TYPE } from "../shared/uptime.js";
+import { telegramText, type TelegramSendContext } from "./services/telegram-message.js";
 
 interface StaleAgentRow extends RowDataPacket {
   id: string;
@@ -71,51 +72,30 @@ export async function scanMissedHeartbeats(config: AppConfig): Promise<void> {
     });
   }
 }
-/** Converts stored validation diagnostics into clear Telegram copy without changing the stored error. */
-function telemetryDetails(value: unknown): string {
-  if (typeof value !== "string" || !value.trim()) return "The report contains missing or invalid monitoring values.";
-  return value.split("; ").map(error => {
-    const memory = /^top_processes\.(\d+)\.memory_percent:\s*(.+)$/.exec(error);
-    if (!memory) return `The report contains invalid monitoring values. Technical detail: ${error}`;
-    const process = Number(memory[1]) + 1;
-    if (memory[2].startsWith("Too big:")) return `Process ${process} reported RAM usage above 100%.`;
-    if (memory[2].startsWith("Too small:")) return `Process ${process} reported RAM usage below 0%.`;
-    return `Process ${process} did not report a valid RAM usage percentage. The allowed range is 0% to 100%.`;
-  }).join(" ");
-}
+export { telegramText } from "./services/telegram-message.js";
 
-/**
- * Renders plain-text incident notifications, translating invalid telemetry into operator-readable copy.
- * @param {Record<string, unknown>} payload Stored notification payload and optional delivery-time incident count.
- * @returns {string} Telegram message limited to 4096 characters; stored diagnostics remain unchanged.
- */
-export function telegramText(payload: Record<string, unknown>): string {
-  const severity = String(payload.severity ?? "recovery").toUpperCase();
-  const serverName = String(payload.server_name ?? "Unknown server");
-  const cause = String(payload.probable_cause ?? "Monitoring state changed");
-  const projectName = String(payload.project_name ?? "Unknown project");
-  const details = (payload.details ?? {}) as Record<string, unknown>;
-  if (payload.incident_type === SERVER_RESTART_INCIDENT_TYPE) {
-    return `[WARNING] ${serverName}\nProject: ${projectName}\nEvent: Possible Server Restart\nPrevious Uptime: ${formatServerUptime(typeof details.previous_uptime_seconds === "number" ? details.previous_uptime_seconds : null)}\nCurrent Uptime: ${formatServerUptime(typeof details.current_uptime_seconds === "number" ? details.current_uptime_seconds : null)}\nThe reported OS uptime decreased. This does not confirm the cause of the restart.`.slice(0, 4096);
+/** Send-time values for the message: incident times, the agent's current readings and thresholds, and open issues. */
+async function telegramContext(connection: PoolConnection, incidentId: string, agentId: string, recovery: boolean): Promise<TelegramSendContext> {
+  const [rows] = await connection.execute<RowDataPacket[]>(
+    `SELECT i.opened_at, i.resolved_at, i.details_json, a.created_at AS agent_created_at, a.health_api_url,
+            a.health_request_timeout_seconds, a.ram_available_threshold_percent, a.disk_available_threshold_percent,
+            a.load_5_per_core_threshold, a.last_ram_available_percent, a.last_disk_available_percent, a.last_load_5_per_core,
+            a.last_health_http_status_code, a.last_health_latency_ms, a.last_service_checks_json
+     FROM incidents i INNER JOIN agents a ON a.id = i.agent_id WHERE i.id = ? LIMIT 1`, [incidentId]);
+  const row = Array.isArray(rows) ? rows[0] : undefined;
+  const parse = (value: unknown) => {
+    if (value == null) return null;
+    try { return (typeof value === "string" ? JSON.parse(value) : value) as Record<string, never>; } catch { return null; }
+  };
+  const context: TelegramSendContext = row ? { ...row, incident_details: parse(row.details_json),
+    service_checks: parse(row.last_service_checks_json) } : {};
+  if (recovery) {
+    const [open] = await connection.execute<RowDataPacket[]>(
+      "SELECT incident_type, severity FROM incidents WHERE agent_id = ? AND status = 'open' AND is_delete = 0 ORDER BY severity = 'critical' DESC, opened_at",
+      [agentId]);
+    context.open_issues = Array.isArray(open) ? open.map(issue => ({ incident_type: String(issue.incident_type), severity: String(issue.severity) })) : [];
   }
-  const diagnostics = [details.http_status_code == null ? null : `HTTP ${details.http_status_code}`,
-    details.error_code, details.validation_error].filter(Boolean).join(" · ");
-  const databaseDiagnostics = details.database_status == null ? "" : `DB ${details.database_status}${details.database_message ? `: ${details.database_message}` : ""}`;
-  if (severity === "RECOVERY") {
-    const type = String(payload.incident_type ?? "Monitoring condition");
-    const labels: Record<string, string> = { ram_low: "RAM", disk_low: "Root Storage", load_high: "CPU Load",
-      health_api_unhealthy: "Middleware API", database_not_alive: "Database", heartbeat_missed: "Heartbeat",
-      apache_inactive: "Apache Availability", nginx_inactive: "Nginx Availability",
-      apache_unknown: "Apache Status Detection", nginx_unknown: "Nginx Status Detection",
-      apache_not_installed: "Apache Installation", nginx_not_installed: "Nginx Installation", telemetry_invalid: "Agent Metrics" };
-    const recoveredCheck = labels[type] ?? type.replaceAll("_", " ");
-    const remaining = Number(payload.remaining_open_incidents ?? 0);
-    return `[RECOVERY] ${serverName}\nProject: ${projectName}\nRecovered Check: ${recoveredCheck}\n${type === "telemetry_invalid" ? "Valid monitoring data is being received again.\n" : ""}${remaining > 0 ? `Other Open Issues: ${remaining}. This agent still needs attention.` : "No other open issues are currently recorded."}`.slice(0, 4096);
-  }
-  if (payload.incident_type === "telemetry_invalid") {
-    return `[${severity}] ${serverName}\nProject: ${projectName}\nProbable cause: The agent sent an invalid metrics report.\nDetails: ${telemetryDetails(details.validation_error)}\nThe agent is reachable, but the metrics from this report were rejected.`.slice(0, 4096);
-  }
-  return `[${severity}] ${serverName}\nProject: ${projectName}\nProbable cause: ${cause}${diagnostics ? `\nDetails: ${diagnostics}` : ""}${databaseDiagnostics ? `\nDatabase: ${databaseDiagnostics}` : ""}`.slice(0, 4096);
+  return context;
 }
 
 async function postponeTelegram(connection: PoolConnection, rowId: string, nextAttemptAt: number, now: number): Promise<void> {
@@ -218,12 +198,13 @@ export async function deliverTelegram(config: AppConfig): Promise<void> {
       if (deliveryNow < transportDue) { await postponeTelegram(connection, row.id, transportDue, deliveryNow); return; }
       const payload = typeof pending.payload_json === "string" ? JSON.parse(pending.payload_json) : pending.payload_json;
       if (recovery) payload.remaining_open_incidents = remainingOpen;
+      payload.context = await telegramContext(connection, String(pending.incident_id), row.agent_id, recovery);
       let sendError: unknown;
       try {
         await sendTelegramMessage({
           botToken,
           chatId,
-          text: telegramText(payload)
+          text: telegramText(payload, deliveryNow)
       });
     } catch (error) { sendError = error; }
     if (!sendError) {

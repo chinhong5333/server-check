@@ -17,6 +17,7 @@ import {
   encryptPlatformTelegramBotToken
 } from "../security/telegram-secrets.js";
 import { sendTelegramMessage } from "../services/telegram.js";
+import { telegramTestText } from "../services/telegram-message.js";
 import { discoverTelegramChats } from "../services/telegram-chat-discovery.js";
 
 const PLATFORM_SCOPE_KEY = "platform";
@@ -242,7 +243,7 @@ export function createSettingsRouter(config: AppConfig): Router {
         await sendTelegramMessage({
           botToken,
           chatId: settings.telegram_chat_id,
-          text: `[TEST] Server Monitor\nPlatform Telegram delivery is configured and working.\nSent at: ${new Date().toISOString()}`
+          text: telegramTestText()
         });
       } catch {
         throw new AppError(

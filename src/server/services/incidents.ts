@@ -93,7 +93,9 @@ function conditionsForPayload(
       details: {
         available_percent: snapshot.diskAvailablePercent,
         threshold_percent: policy.diskThreshold,
-        mount_point: filesystem?.mount_point ?? null
+        mount_point: filesystem?.mount_point ?? null,
+        total_bytes: filesystem?.total_bytes ?? null,
+        available_bytes: filesystem?.available_bytes ?? null
       }
     });
   }
@@ -105,7 +107,9 @@ function conditionsForPayload(
       probableCause: "Five-minute load per CPU core is above the project threshold",
       details: {
         load_5_per_core: snapshot.load5PerCore,
-        threshold: policy.loadThreshold
+        threshold: policy.loadThreshold,
+        load_5: payload.metrics.load_5,
+        cpu_count: payload.metrics.cpu_count
       }
     });
   }

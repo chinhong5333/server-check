@@ -157,8 +157,9 @@ describe("per-agent Telegram delivery cooldown", () => {
     await deliverTelegram(config);
     expect(fetchMock).toHaveBeenCalledOnce();
     const message = JSON.parse(fetchMock.mock.calls[0][1].body).text;
-    expect(message).toContain("Recovered Check: Middleware API");
-    expect(message).toContain("Other Open Issues: 2");
+    expect(message).toContain("<b>🟢 RECOVERED · Middleware API Healthy Again</b>");
+    expect(message).toContain("Still Open: <b>2 issues</b>");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).parse_mode).toBe("HTML");
     expect(executeMock.mock.calls.some(([sql, values]) => String(sql).includes("MAX(o.sent_at)") && values[1] === "resolved")).toBe(true);
     expect(executeMock.mock.calls.some(([sql, values]) => String(sql).includes("SET next_attempt_at = ?") && values[0] === now + 840_000 && values[2] === "2")).toBe(true);
   });
@@ -270,7 +271,7 @@ describe("per-agent Telegram delivery cooldown", () => {
     await deliverTelegram(config);
     expect(fetchMock).toHaveBeenCalledOnce();
     const text = JSON.parse(fetchMock.mock.calls[0][1].body).text;
-    expect(text).toContain("Possible Server Restart"); expect(text).toContain("Current Uptime: 30 Seconds"); expect(text).not.toContain("[RECOVERY]");
+    expect(text).toContain("🟠 WARNING · Possible Server Restart"); expect(text).toContain("Uptime Now: <b>30 Seconds</b>"); expect(text).not.toContain("RECOVERED");
     expect(executeMock.mock.calls.some(([sql]) => String(sql).includes("Restart event was already notified"))).toBe(true);
   });
 });

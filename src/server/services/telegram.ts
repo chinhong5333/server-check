@@ -8,11 +8,11 @@ export class TelegramDeliveryError extends Error {
 
 /**
  * POST https://api.telegram.org/bot<token>/sendMessage
- * Delivers plain text and validates Telegram's canonical acknowledgement and flood-control fields.
+ * Delivers Telegram HTML (callers escape every value) and validates Telegram's canonical acknowledgement and flood-control fields.
  * @param {object} input Telegram delivery inputs.
  * @param {string} input.botToken Platform bot credential; never included in thrown diagnostics.
  * @param {string} input.chatId Configured destination identifier.
- * @param {string} input.text Plain message text, limited to 4096 characters.
+ * @param {string} input.text Telegram HTML message text, limited to 4096 characters.
  * @returns {Promise<void>} Resolves only for a successful Telegram acknowledgement.
  */
 export async function sendTelegramMessage({
@@ -29,7 +29,7 @@ export async function sendTelegramMessage({
     {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 4096) }),
+      body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 4096), parse_mode: "HTML" }),
       signal: AbortSignal.timeout(10_000)
     }
   );

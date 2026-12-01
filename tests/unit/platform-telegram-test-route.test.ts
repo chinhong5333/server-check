@@ -97,7 +97,7 @@ describe("platform Telegram test route", () => {
     expect(sendTelegramMessageMock).toHaveBeenCalledWith({
       botToken,
       chatId: "@ops_alerts",
-      text: expect.stringMatching(/^\[TEST\] Server Monitor/)
+      text: expect.stringMatching(/^<b>✅ TEST · Telegram Connected<\/b>\nServer Monitor/)
     });
   });
 
