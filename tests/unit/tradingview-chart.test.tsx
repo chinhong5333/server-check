@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ create: vi.fn(), setData: vi.fn(), remove: vi.fn(), apply: vi.fn(), setRange: vi.fn(), setLogical: vi.fn(), range: vi.fn(), logical: vi.fn(), crosshair: vi.fn() }));
-vi.mock("lightweight-charts", () => ({ AreaSeries: {}, ColorType: { Solid: "solid" }, LastPriceAnimationMode: { Disabled: 0, Continuous: 1 }, TickMarkType: { DayOfMonth: 2 }, createChart: mocks.create }));
+const mocks = vi.hoisted(() => ({ create: vi.fn(), setData: vi.fn(), remove: vi.fn(), apply: vi.fn(), setRange: vi.fn(), setLogical: vi.fn(), range: vi.fn(), logical: vi.fn(), crosshair: vi.fn(), priceLine: vi.fn(), markers: vi.fn(), addSeries: vi.fn() }));
+vi.mock("lightweight-charts", () => ({ AreaSeries: {}, LineSeries: { line: true }, LineStyle: { Dashed: 2 }, ColorType: { Solid: "solid" }, LastPriceAnimationMode: { Disabled: 0, Continuous: 1 }, TickMarkType: { DayOfMonth: 2 }, createChart: mocks.create, createSeriesMarkers: mocks.markers }));
 import { TradingViewMetricChart } from "../../src/client/components/TradingViewMetricChart";
 const formatter = (value: number | null | undefined) => `${value}%`;
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ fillRect: vi.fn(), getImageData: () => ({ data: [30, 100, 200, 255] }) } as never);
   mocks.range.mockReturnValue(null); mocks.logical.mockReturnValue(null);
-  const series = { setData: mocks.setData, applyOptions: mocks.apply };
-  mocks.create.mockReturnValue({ addSeries: () => series, applyOptions: mocks.apply,
+  let stored: unknown[] = [];
+  const series = { setData: (data: unknown[]) => { stored = data; mocks.setData(data); }, applyOptions: mocks.apply,
+    data: () => stored, createPriceLine: mocks.priceLine };
+  mocks.addSeries.mockImplementation(() => series);
+  mocks.create.mockReturnValue({ addSeries: mocks.addSeries, applyOptions: mocks.apply,
     remove: mocks.remove, subscribeCrosshairMove: mocks.crosshair, timeScale: () => ({
       subscribeVisibleTimeRangeChange: vi.fn(), getVisibleRange: mocks.range, getVisibleLogicalRange: mocks.logical,
       setVisibleRange: mocks.setRange, setVisibleLogicalRange: mocks.setLogical }) });
@@ -57,4 +60,13 @@ it("preserves a historical viewing position when new data arrives", () => {
   view.rerender(<TradingViewMetricChart title="RAM" points={[{at:1000,value:2},{at:11000,value:11}]} formatter={formatter} />);
   expect(mocks.setRange).toHaveBeenLastCalledWith({from:1,to:5});
   expect(mocks.create).toHaveBeenCalledOnce();
+});
+it("draws the peak line, alert line, and a marker on the bucket whose spike reached the threshold", () => {
+  const view = render(<TradingViewMetricChart title="RAM" showPeak threshold={85}
+    points={[{at:1000,value:71,peak:72},{at:2000,value:72,peak:90.26}]} formatter={formatter} />);
+  expect(mocks.addSeries).toHaveBeenCalledWith({ line: true }, expect.objectContaining({ lineStyle: 2 }));
+  expect(mocks.setData).toHaveBeenCalledWith([{time:1,value:72},{time:2,value:90.26}]);
+  expect(mocks.priceLine).toHaveBeenCalledWith(expect.objectContaining({ price: 85, lineStyle: 2, axisLabelVisible: true }));
+  expect(mocks.markers.mock.calls.at(-1)?.[1]).toEqual([expect.objectContaining({ time: 2, price: 90.26, position: "atPriceMiddle" })]);
+  expect(view.getByRole("list", { name: "Chart Legend" }).textContent).toContain("Alert 85%");
 });

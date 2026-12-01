@@ -30,6 +30,8 @@ describe("raw load history", () => {
         health_api_url: null, last_heartbeat_at: "2000", last_metrics_at: "2000",
         agent_version: "1.3.0", heartbeat_interval_seconds: 60,
         middleware_failure_count: 1, middleware_failure_threshold: 2, latest_load_5: latest, latest_health_latency_ms: "157",
+        ram_available_threshold_percent: "15.00", disk_available_threshold_percent: "10.00", load_5_per_core_threshold: "1.500",
+        latest_cpu_count: 4,
         latest_ram_total_bytes: "8000000000", latest_ram_available_bytes: "3860000000",
         latest_storage_total_bytes: "100000000000", latest_storage_available_bytes: "60000000000", latest_storage_mount_point: "/",
         latest_database_health_json: JSON.stringify({ status: "alive", message: "", connection_count: 58,
@@ -38,7 +40,7 @@ describe("raw load history", () => {
         ...resourceOverrides
       }], []];
       if (sql.includes("FROM metric_samples")) return [[{
-        bucket_at: "0", ram_available_percent: null, load_5: "0.60",
+        bucket_at: "0", ram_available_percent: "28.00", ram_available_min_percent: "9.74", load_5: "0.60", load_5_max: "1.20",
         load_5_per_core: "0.15", health_latency_ms: null, healthy_ratio: null
       }], []];
       if (sql.includes("FROM filesystem_samples")) return [[], []];
@@ -67,7 +69,12 @@ describe("raw load history", () => {
     expect(execute.mock.calls[0][0]).toContain("f.metric_sample_id = latest.id");
     expect(execute.mock.calls[0][0]).toContain("f.mount_point = '/'");
     expect(execute.mock.calls[0][0]).toContain("ORDER BY f.id ASC");
-    expect(result.body.points[0]).toMatchObject({ load_5: 0.6, load_5_per_core: 0.15 });
+    expect(result.body.points[0]).toMatchObject({ load_5: 0.6, load_5_per_core: 0.15, load_5_max: 1.2,
+      ram_available_percent: 28, ram_available_min_percent: 9.74, health_latency_max_ms: null });
+    expect(result.body.agent).toMatchObject({ ram_available_threshold_percent: 15, disk_available_threshold_percent: 10,
+      load_5_per_core_threshold: 1.5 });
+    expect(result.body.latest_cpu_count).toBe(4);
+    expect(execute.mock.calls[1][0]).toContain("MAX(load_5) AS load_5_max");
     expect(execute.mock.calls[0][0]).toContain("m.received_at = a.last_heartbeat_at");
     expect(execute.mock.calls[1][0]).toContain("AVG(load_5) AS load_5");
     expect(execute.mock.calls[2][0]).toContain("mount_point = '/'");

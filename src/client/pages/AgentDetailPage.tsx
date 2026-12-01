@@ -37,12 +37,27 @@ import { t } from "../i18n";
 interface HistoryPoint {
   at: number;
   ram_available_percent: number | null;
+  ram_available_min_percent?: number | null;
   disk_available_percent: number | null;
+  disk_available_min_percent?: number | null;
   load_5: number | null;
+  load_5_max?: number | null;
   health_latency_ms: number | null;
+  health_latency_max_ms?: number | null;
   health_success_percent: number | null;
   ram_utilization_percent?: number | null;
+  ram_utilization_peak_percent?: number | null;
   storage_utilization_percent?: number | null;
+  storage_utilization_peak_percent?: number | null;
+}
+
+/** Adds utilization views of the available-percent averages and worst samples. */
+function withUtilization(point: HistoryPoint): HistoryPoint {
+  return { ...point,
+    ram_utilization_percent: utilizationFromAvailable(point.ram_available_percent),
+    ram_utilization_peak_percent: utilizationFromAvailable(point.ram_available_min_percent),
+    storage_utilization_percent: utilizationFromAvailable(point.disk_available_percent),
+    storage_utilization_peak_percent: utilizationFromAvailable(point.disk_available_min_percent) };
 }
 
 interface HistoryResponse {
@@ -63,12 +78,16 @@ interface HistoryResponse {
     heartbeat_interval_seconds: number;
     middleware_failure_count?: number;
     middleware_failure_threshold?: number;
+    ram_available_threshold_percent?: number;
+    disk_available_threshold_percent?: number;
+    load_5_per_core_threshold?: number;
   };
   from: number;
   to: number;
   bucket_seconds: number;
   points: HistoryPoint[];
   latest_load_5: number | null;
+  latest_cpu_count?: number | null;
   latest_health_latency_ms: number | null;
   latest_resources: AgentLatestResources;
   latest_database_health: DatabaseHealthSnapshot | null;
@@ -134,6 +153,8 @@ function MetricChart({
   title,
   data,
   dataKey,
+  peakKey,
+  threshold = null,
   formatter,
   latestReading,
   latestAt,
@@ -144,6 +165,10 @@ function MetricChart({
   title: string;
   data: HistoryPoint[];
   dataKey: keyof HistoryPoint;
+  /** Worst sample in each bucket, drawn as a dashed line above the average. */
+  peakKey: keyof HistoryPoint;
+  /** Alert threshold in the chart's unit, or null when this metric has none. */
+  threshold?: number | null;
   formatter: (value: number | null | undefined) => string;
   latestReading?: number | null;
   latestAt?: number | null;
@@ -153,12 +178,9 @@ function MetricChart({
   sharedInterval?: number;
 }) {
   const chart = useChartInterval<HistoryPoint>(agentId, data, sharedInterval);
-  const chartData = useMemo(() => chart.points?.map(point => ({ ...point,
-    ram_utilization_percent: utilizationFromAvailable(point.ram_available_percent),
-    storage_utilization_percent: utilizationFromAvailable(point.disk_available_percent)
-  })) ?? [], [chart.points]);
-  const tradingPoints = useMemo(() => endOnLatestReading(chartData.map(point => ({ at: point.at, value: point[dataKey] })),
-    latestAt, latestReading, chart.interval), [chartData, dataKey, latestAt, latestReading, chart.interval]);
+  const chartData = useMemo(() => chart.points?.map(withUtilization) ?? [], [chart.points]);
+  const tradingPoints = useMemo(() => endOnLatestReading(chartData.map(point => ({ at: point.at, value: point[dataKey], peak: point[peakKey] })),
+    latestAt, latestReading, chart.interval), [chartData, dataKey, peakKey, latestAt, latestReading, chart.interval]);
   const latestValue = latestReading === undefined ? latestMetricValue(data, dataKey) : latestReading;
   return (
     <section className={`chart-surface chart-surface--${String(dataKey).replace(/_/g, "-")}`}>
@@ -184,7 +206,7 @@ function MetricChart({
             <p>{t("No Data For This Interval")}</p>
           </div> :
           <TradingViewMetricChart key={chart.interval} title={title}
-            points={tradingPoints} formatter={formatter} />}
+            points={tradingPoints} formatter={formatter} showPeak={chart.interval > 60} threshold={threshold} />}
       </div>
     </section>
   );
@@ -268,12 +290,14 @@ export function AgentDetailPage() {
   const overviewHref = `/projects/${encodeURIComponent(
     resource.data.agent.project_id || projectId || ""
   )}`;
-  const displayPoints = resource.data.points.map((point) => ({
-    ...point,
-    ram_utilization_percent: utilizationFromAvailable(point.ram_available_percent),
-    storage_utilization_percent: utilizationFromAvailable(point.disk_available_percent)
-  }));
+  const displayPoints = resource.data.points.map(withUtilization);
   const agent = resource.data.agent;
+  const cpuCount = resource.data.latest_cpu_count;
+  const thresholds = {
+    ram: agent.ram_available_threshold_percent == null ? null : 100 - agent.ram_available_threshold_percent,
+    storage: agent.disk_available_threshold_percent == null ? null : 100 - agent.disk_available_threshold_percent,
+    load: agent.load_5_per_core_threshold == null || !cpuCount ? null : agent.load_5_per_core_threshold * cpuCount
+  };
   const selectHistoryTab = (tabId: HistoryTabId) => {
     setActiveHistoryTab(tabId);
     queueMicrotask(() => document.getElementById(`agent-history-tab-${tabId}`)?.focus());
@@ -333,12 +357,12 @@ export function AgentDetailPage() {
   const metricEmptyState = <EmptyState title={t("No Metric History Yet")} message={t("The agent has not delivered a valid telemetry sample in this range.")} />;
   const charts = (
         <div className="chart-grid" ref={alignChartHeaders}>
-          <MetricChart agentId={agent.id} sharedInterval={sharedInterval} key={`${agent.id}:ram_utilization_percent`} title={t("RAM Utilization")} data={displayPoints} dataKey="ram_utilization_percent" formatter={formatPercent}
+          <MetricChart agentId={agent.id} sharedInterval={sharedInterval} key={`${agent.id}:ram_utilization_percent`} title={t("RAM Utilization")} data={displayPoints} dataKey="ram_utilization_percent" peakKey="ram_utilization_peak_percent" threshold={thresholds.ram} formatter={formatPercent}
             latestReading={resource.data.latest_resources?.ram?.utilization_percent ?? null} latestAt={agent.last_metrics_at} capacity={resource.data.latest_resources?.ram} />
-          <MetricChart agentId={agent.id} sharedInterval={sharedInterval} key={`${agent.id}:storage_utilization_percent`} title={t("Storage Utilization")} data={displayPoints} dataKey="storage_utilization_percent" formatter={formatPercent}
+          <MetricChart agentId={agent.id} sharedInterval={sharedInterval} key={`${agent.id}:storage_utilization_percent`} title={t("Storage Utilization")} data={displayPoints} dataKey="storage_utilization_percent" peakKey="storage_utilization_peak_percent" threshold={thresholds.storage} formatter={formatPercent}
             latestReading={resource.data.latest_resources?.storage?.utilization_percent ?? null} latestAt={agent.last_metrics_at} capacity={resource.data.latest_resources?.storage} />
-          <MetricChart agentId={agent.id} sharedInterval={sharedInterval} key={`${agent.id}:load_5`} title={t("Load Average (5 Min)")} data={displayPoints} dataKey="load_5" formatter={formatLoadAverage} latestAt={agent.last_metrics_at} latestReading={resource.data.latest_load_5 ?? null} />
-          <MetricChart agentId={agent.id} sharedInterval={sharedInterval} key={`${agent.id}:health_latency_ms`} title={t("Health Latency")} data={displayPoints} dataKey="health_latency_ms" formatter={formatLatency} latestAt={agent.last_metrics_at} latestReading={resource.data.latest_health_latency_ms ?? null} />
+          <MetricChart agentId={agent.id} sharedInterval={sharedInterval} key={`${agent.id}:load_5`} title={t("Load Average (5 Min)")} data={displayPoints} dataKey="load_5" peakKey="load_5_max" threshold={thresholds.load} formatter={formatLoadAverage} latestAt={agent.last_metrics_at} latestReading={resource.data.latest_load_5 ?? null} />
+          <MetricChart agentId={agent.id} sharedInterval={sharedInterval} key={`${agent.id}:health_latency_ms`} title={t("Health Latency")} data={displayPoints} dataKey="health_latency_ms" peakKey="health_latency_max_ms" formatter={formatLatency} latestAt={agent.last_metrics_at} latestReading={resource.data.latest_health_latency_ms ?? null} />
         </div>
   );
 

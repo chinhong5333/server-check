@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
-import { AreaSeries, ColorType, LastPriceAnimationMode, TickMarkType, createChart, type IChartApi, type ISeriesApi, type Time } from "lightweight-charts";
+import { AreaSeries, ColorType, LastPriceAnimationMode, LineSeries, LineStyle, TickMarkType, createChart, createSeriesMarkers,
+  type AutoscaleInfo, type IChartApi, type IPriceLine, type ISeriesApi, type ISeriesMarkersPluginApi, type SeriesMarker, type Time } from "lightweight-charts";
 import { tradingViewData } from "../lib/tradingview-data";
 import { formatDateTime } from "../lib/format";
 import { intlLocale, perLocale, t, useLocale } from "../i18n";
@@ -16,10 +17,17 @@ function themeColor(element: HTMLElement, token: string, fallback: string): stri
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** TradingView owns all drag gestures and rendering; React updates data without resetting historical position. */
-export function TradingViewMetricChart({ title, points, formatter }: {
-  title: string; points: { at: number; value: number | null | undefined }[];
+/**
+ * TradingView owns all drag gestures and rendering; React updates data without resetting historical position.
+ * The area is each bucket's average. With showPeak a dashed line traces the bucket's worst sample, so short
+ * spikes the average hides stay visible. threshold draws the alert line, keeps it inside the y-axis, and
+ * marks every bucket whose worst sample reached it. The last point is the live, still-filling bucket.
+ */
+export function TradingViewMetricChart({ title, points, formatter, showPeak = false, threshold = null }: {
+  title: string; points: { at: number; value: number | null | undefined; peak?: number | null }[];
   formatter: (value: number | null | undefined) => string;
+  showPeak?: boolean;
+  threshold?: number | null;
 }) {
   const language = useLocale();
   const container = useRef<HTMLDivElement>(null);
@@ -29,6 +37,18 @@ export function TradingViewMetricChart({ title, points, formatter }: {
   const rangeText = useRef<HTMLDivElement>(null);
   const hoverText = useRef<HTMLDivElement>(null);
   const data = useMemo(() => tradingViewData(points), [points]);
+  const peaks = useMemo(() => showPeak ? tradingViewData(points.map(point => ({ at: point.at, value: point.peak })))
+    : [], [points, showPeak]);
+  const peakSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const thresholdRef = useRef(threshold);
+  thresholdRef.current = threshold;
+  const peaksRef = useRef(peaks);
+  peaksRef.current = peaks;
+  const warningRef = useRef("rgb(180, 83, 9)");
+  const thresholdLine = useRef<IPriceLine | null>(null);
+  const markers = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
+  /** Repaints the alert line and breach markers from the current threshold, data, and theme colour. */
+  const paintAlerts = useRef(() => {});
   const dragging = useRef(false);
   const pending = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -48,9 +68,39 @@ export function TradingViewMetricChart({ title, points, formatter }: {
       localization: { timeFormatter: (time: Time) => typeof time === "number" ? formatDateTime(time * 1000) : "", priceFormatter: (value: number) => formatter(value) },
       grid: { vertLines: { visible: false } }
     });
+    const priceFormat = { type: "custom" as const, formatter: (value: number) => formatter(value), minMove: 0.01 };
     const series = chart.addSeries(AreaSeries, { priceScaleId: "left", lineWidth: 2, priceLineVisible: false,
-      lastValueVisible: false, crosshairMarkerVisible: true, priceFormat: { type: "custom", formatter: (value: number) => formatter(value), minMove: 0.01 } });
-    chartRef.current = chart; seriesRef.current = series;
+      lastValueVisible: false, crosshairMarkerVisible: true, priceFormat,
+      autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
+        const range = original(); const limit = thresholdRef.current;
+        return !range?.priceRange || limit == null ? range : { ...range, priceRange: {
+          minValue: Math.min(range.priceRange.minValue, limit), maxValue: Math.max(range.priceRange.maxValue, limit) } };
+      } });
+    const peakSeries = showPeak ? chart.addSeries(LineSeries, { priceScaleId: "left", lineWidth: 1, lineStyle: LineStyle.Dashed,
+      priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, priceFormat }) : null;
+    chartRef.current = chart; seriesRef.current = series; peakSeriesRef.current = peakSeries;
+    paintAlerts.current = () => {
+      const limit = thresholdRef.current;
+      if (limit == null) {
+        if (thresholdLine.current) { series.removePriceLine(thresholdLine.current); thresholdLine.current = null; }
+        markers.current?.setMarkers([]);
+        return;
+      }
+      const lineOptions = { price: limit, color: warningRef.current, lineWidth: 1 as const, lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true, title: t("Alert") };
+      if (thresholdLine.current) thresholdLine.current.applyOptions(lineOptions);
+      else thresholdLine.current = series.createPriceLine(lineOptions);
+      const worst = new Map(peaksRef.current.map(point => [point.time, "value" in point ? point.value : undefined]));
+      const breaches: SeriesMarker<Time>[] = [];
+      for (const point of series.data()) {
+        if (!("value" in point)) continue;
+        const peak = Math.max(point.value, worst.get(point.time) ?? -Infinity);
+        if (peak >= limit) breaches.push({ time: point.time, position: "atPriceMiddle", price: peak, shape: "circle",
+          color: warningRef.current, size: 0.6 });
+      }
+      if (!markers.current) markers.current = createSeriesMarkers(series, breaches);
+      else markers.current.setMarkers(breaches);
+    };
     const reducedMotion = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
     const updatePulse = () => series.applyOptions({ lastPriceAnimation: reducedMotion?.matches
       ? LastPriceAnimationMode.Disabled : LastPriceAnimationMode.Continuous });
@@ -61,6 +111,8 @@ export function TradingViewMetricChart({ title, points, formatter }: {
       const line = themeColor(element, "--chart-series", "#2463eb");
       chart.applyOptions({ layout: { textColor: ink }, grid: { horzLines: { color: themeColor(element, "--color-rule", "#293340") } } });
       series.applyOptions({ lineColor: line, topColor: line.replace("rgb(", "rgba(").replace(")", ", 0.22)"), bottomColor: line.replace("rgb(", "rgba(").replace(")", ", 0.08)") });
+      peakSeries?.applyOptions({ color: line });
+      if (thresholdRef.current != null) { warningRef.current = themeColor(element, "--color-warning", "#b45309"); paintAlerts.current(); }
     };
     theme();
     const observer = new MutationObserver(theme);
@@ -78,7 +130,17 @@ export function TradingViewMetricChart({ title, points, formatter }: {
         tooltip.style.display = "none";
         return;
       }
-      tooltip.textContent = `${formatDateTime(event.time * 1000)}\n${title}: ${formatter(item.value)}`;
+      const peakItem = peakSeries ? event.seriesData.get(peakSeries) : undefined;
+      const peak = peakItem && "value" in peakItem ? peakItem.value as number : null;
+      const limit = thresholdRef.current;
+      const live = event.time === series.data().at(-1)?.time;
+      tooltip.textContent = [
+        `${formatDateTime(event.time * 1000)}${live ? ` · ${t("Live")}` : ""}`,
+        peakSeries ? `${t("Average")}: ${formatter(item.value)}` : `${title}: ${formatter(item.value)}`,
+        peak != null ? `${t("Peak")}: ${formatter(peak)}` : null,
+        limit != null && Math.max(item.value, peak ?? -Infinity) >= limit ? t("Reached the {0} alert threshold.", formatter(limit)) : null,
+        live ? t("Still updating with each heartbeat.") : null
+      ].filter(Boolean).join("\n");
       tooltip.style.display = "block";
       tooltip.style.left = `${Math.max(8, Math.min(event.point.x + 12, element.clientWidth - tooltip.offsetWidth - 8))}px`;
       tooltip.style.top = `${Math.max(8, Math.min(event.point.y + 12, element.clientHeight - tooltip.offsetHeight - 8))}px`;
@@ -92,8 +154,14 @@ export function TradingViewMetricChart({ title, points, formatter }: {
       observer.disconnect(); element.removeEventListener("pointerdown", begin);
       window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end);
       pending.current = null; chart.remove(); chartRef.current = null; seriesRef.current = null; priorLast.current = null;
+      peakSeriesRef.current = null; thresholdLine.current = null; markers.current = null; paintAlerts.current = () => {};
     };
-  }, [formatter, title, language]);
+  }, [formatter, title, language, showPeak]);
+  useEffect(() => {
+    const element = container.current;
+    if (threshold != null && element) warningRef.current = themeColor(element, "--color-warning", "#b45309");
+    paintAlerts.current();
+  }, [threshold]);
   useEffect(() => {
     const apply = () => {
       const chart = chartRef.current, series = seriesRef.current;
@@ -102,6 +170,8 @@ export function TradingViewMetricChart({ title, points, formatter }: {
       const logical = chart.timeScale().getVisibleLogicalRange();
       const following = !range || priorLast.current === null || range.to >= priorLast.current;
       series.setData(data);
+      peakSeriesRef.current?.setData(peaks);
+      paintAlerts.current();
       if (data.length) {
         if (following) {
           const slots = logical ? Math.max(2, logical.to - logical.from) : 59;
@@ -111,7 +181,7 @@ export function TradingViewMetricChart({ title, points, formatter }: {
       priorLast.current = data.at(-1)?.time ?? null;
     };
     if (dragging.current) pending.current = apply; else apply();
-  }, [data, language]);
+  }, [data, peaks, language]);
   return <div className="tradingview-metric" role="group" aria-label={t("{0} Draggable History", title)}>
     <div ref={container} className="tradingview-canvas" tabIndex={0} aria-label={t("{0} Chart", title)}
       aria-description={t("Drag horizontally to browse history. Arrow keys pan; End returns to latest. Zoom is disabled.")}
@@ -125,6 +195,11 @@ export function TradingViewMetricChart({ title, points, formatter }: {
         }
       }} />
     <div ref={hoverText} className="tradingview-tooltip" role="tooltip" />
+    {showPeak || threshold != null ? <ul className="tradingview-legend" aria-label={t("Chart Legend")}>
+      <li><span className="tradingview-legend__swatch tradingview-legend__swatch--average" aria-hidden="true" />{t("Average")}</li>
+      {showPeak ? <li><span className="tradingview-legend__swatch tradingview-legend__swatch--peak" aria-hidden="true" />{t("Peak")}</li> : null}
+      {threshold != null ? <li><span className="tradingview-legend__swatch tradingview-legend__swatch--alert" aria-hidden="true" />{t("Alert {0}", formatter(threshold))}</li> : null}
+    </ul> : null}
     <div className="tradingview-caption" ref={rangeText} />
   </div>;
 }

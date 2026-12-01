@@ -11,8 +11,12 @@ it("accepts the complete 10,800-point preview without dropping data", () => {
 
 it("ends the series on the newest reading inside its unfinished bucket", () => {
   const points = [{ at: 0, value: 80 }, { at: 1_800_000, value: 66.63 }];
-  expect(endOnLatestReading(points, 1_800_000 + 240_000, 89.97, 1800)).toEqual([{ at: 0, value: 80 }, { at: 1_800_000, value: 89.97 }]);
-  expect(endOnLatestReading(points, 3_600_000 + 5_000, 89.97, 1800).at(-1)).toEqual({ at: 3_600_000, value: 89.97 });
+  expect(endOnLatestReading(points, 1_800_000 + 240_000, 89.97, 1800)).toEqual([{ at: 0, value: 80 }, { at: 1_800_000, value: 89.97, peak: 89.97 }]);
+  expect(endOnLatestReading(points, 3_600_000 + 5_000, 89.97, 1800).at(-1)).toEqual({ at: 3_600_000, value: 89.97, peak: 89.97 });
+});
+it("keeps the live bucket's earlier spike as its peak", () => {
+  const points = [{ at: 1_800_000, value: 72, peak: 90.26 }];
+  expect(endOnLatestReading(points, 1_800_000 + 60_000, 72.07, 1800)).toEqual([{ at: 1_800_000, value: 72.07, peak: 90.26 }]);
 });
 it("leaves the series unchanged without a newest reading, without points, or when history is newer", () => {
   const points = [{ at: 1_800_000, value: 66.63 }];

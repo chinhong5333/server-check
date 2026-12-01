@@ -43,7 +43,11 @@ interface AgentRow extends RowDataPacket {
   heartbeat_interval_seconds: number;
   middleware_failure_count: number;
   middleware_failure_threshold: number;
+  ram_available_threshold_percent: string;
+  disk_available_threshold_percent: string;
+  load_5_per_core_threshold: string;
   latest_load_5: string | null;
+  latest_cpu_count: number | null;
   latest_health_latency_ms: string | null;
   latest_ram_total_bytes: string | null;
   latest_ram_available_bytes: string | null;
@@ -61,15 +65,19 @@ interface LastAliveDatabaseRow extends RowDataPacket {
 interface MetricBucketRow extends RowDataPacket {
   bucket_at: string;
   ram_available_percent: string | null;
+  ram_available_min_percent: string | null;
   load_5_per_core: string | null;
   load_5: string | null;
+  load_5_max: string | null;
   health_latency_ms: string | null;
+  health_latency_max_ms: string | null;
   healthy_ratio: string | null;
 }
 
 interface FilesystemBucketRow extends RowDataPacket {
   bucket_at: string;
   disk_available_percent: string | null;
+  disk_available_min_percent: string | null;
 }
 
 interface IncidentRow extends RowDataPacket {
@@ -144,6 +152,9 @@ export function createAgentsRouter(config: AppConfig): Router {
    * load from the current heartbeat, independent of the history range, or null when unavailable.
    * latest_health_latency_ms is the middleware latency from that same heartbeat, or null when it reported none.
    * The existing load_5_per_core field retains its normalized meaning.
+   * Each point carries bucket averages plus the bucket's worst sample: ram_available_min_percent,
+   * disk_available_min_percent, load_5_max and health_latency_max_ms, so charts can show spikes the average hides.
+   * agent.*_threshold fields are the agent's alert thresholds; latest_cpu_count converts the per-core load threshold to raw load.
    * latest_resources contains nullable RAM/storage used_bytes, total_bytes, and utilization_percent
    * from the latest heartbeat, independent of the chart range. Storage is limited to the root
    * filesystem mounted at `/`; used is total minus available.
@@ -183,7 +194,9 @@ export function createAgentsRouter(config: AppConfig): Router {
                 a.last_uptime_seconds, a.last_uptime_received_at,
                 a.heartbeat_interval_seconds, a.middleware_failure_count,
                 a.middleware_failure_threshold, p.public_id AS project_public_id,
-                latest.load_5 AS latest_load_5,
+                a.ram_available_threshold_percent, a.disk_available_threshold_percent,
+                a.load_5_per_core_threshold,
+                latest.load_5 AS latest_load_5, latest.cpu_count AS latest_cpu_count,
                 latest.health_latency_ms AS latest_health_latency_ms,
                 latest.memory_total_bytes AS latest_ram_total_bytes,
                 latest.memory_available_bytes AS latest_ram_available_bytes,
@@ -233,9 +246,13 @@ export function createAgentsRouter(config: AppConfig): Router {
            FLOOR(received_at / ?) * ? AS bucket_at,
            AVG(CASE WHEN memory_total_bytes > 0
                     THEN memory_available_bytes * 100.0 / memory_total_bytes END) AS ram_available_percent,
+           MIN(CASE WHEN memory_total_bytes > 0
+                    THEN memory_available_bytes * 100.0 / memory_total_bytes END) AS ram_available_min_percent,
            AVG(CASE WHEN cpu_count > 0 THEN load_5 / cpu_count END) AS load_5_per_core,
            AVG(load_5) AS load_5,
+           MAX(load_5) AS load_5_max,
            AVG(health_latency_ms) AS health_latency_ms,
+           MAX(health_latency_ms) AS health_latency_max_ms,
            AVG(CASE WHEN health_outcome = 'healthy' THEN 1 WHEN health_outcome = 'unhealthy' THEN 0 END) AS healthy_ratio
          FROM metric_samples
          WHERE agent_id = ? AND received_at BETWEEN ? AND ? AND is_delete = 0
@@ -246,8 +263,10 @@ export function createAgentsRouter(config: AppConfig): Router {
       const [filesystemRows] = await getPool(config).execute<FilesystemBucketRow[]>(
         `SELECT
            FLOOR(observed_at / ?) * ? AS bucket_at,
+           AVG(CASE WHEN total_bytes > 0 THEN available_bytes * 100.0 / total_bytes END)
+             AS disk_available_percent,
            MIN(CASE WHEN total_bytes > 0 THEN available_bytes * 100.0 / total_bytes END)
-             AS disk_available_percent
+             AS disk_available_min_percent
          FROM filesystem_samples
          WHERE agent_id = ? AND observed_at BETWEEN ? AND ? AND mount_point = '/' AND is_delete = 0
          GROUP BY bucket_at
@@ -255,9 +274,8 @@ export function createAgentsRouter(config: AppConfig): Router {
         [bucketMilliseconds, bucketMilliseconds, agent.id, String(query.from), String(query.to)]
       );
 
-      const diskByBucket = new Map(
-        filesystemRows.map((row) => [Number(row.bucket_at), Number(row.disk_available_percent)])
-      );
+      const diskByBucket = new Map(filesystemRows.map((row) => [Number(row.bucket_at), row]));
+      const nullableNumber = (value: string | null) => value === null ? null : Number(value);
       response.setHeader("Cache-Control", "no-store");
       response.status(200).json({
         agent: {
@@ -278,12 +296,16 @@ export function createAgentsRouter(config: AppConfig): Router {
           agent_version: agent.agent_version,
           heartbeat_interval_seconds: Number(agent.heartbeat_interval_seconds),
           middleware_failure_count: Number(agent.middleware_failure_count),
-          middleware_failure_threshold: Number(agent.middleware_failure_threshold)
+          middleware_failure_threshold: Number(agent.middleware_failure_threshold),
+          ram_available_threshold_percent: Number(agent.ram_available_threshold_percent),
+          disk_available_threshold_percent: Number(agent.disk_available_threshold_percent),
+          load_5_per_core_threshold: Number(agent.load_5_per_core_threshold)
         },
         from: query.from,
         to: query.to,
         bucket_seconds: query.bucket_seconds,
         latest_load_5: agent.latest_load_5 == null ? null : Number(agent.latest_load_5),
+        latest_cpu_count: agent.latest_cpu_count == null ? null : Number(agent.latest_cpu_count),
         latest_health_latency_ms: agent.latest_health_latency_ms == null ? null : Number(agent.latest_health_latency_ms),
         latest_resources: latestResources,
         latest_database_health: latestDatabaseHealth,
@@ -292,10 +314,14 @@ export function createAgentsRouter(config: AppConfig): Router {
           at: Number(row.bucket_at),
           ram_available_percent:
             row.ram_available_percent === null ? null : Number(row.ram_available_percent),
-          disk_available_percent: diskByBucket.get(Number(row.bucket_at)) ?? null,
+          ram_available_min_percent: nullableNumber(row.ram_available_min_percent),
+          disk_available_percent: nullableNumber(diskByBucket.get(Number(row.bucket_at))?.disk_available_percent ?? null),
+          disk_available_min_percent: nullableNumber(diskByBucket.get(Number(row.bucket_at))?.disk_available_min_percent ?? null),
           load_5_per_core: row.load_5_per_core === null ? null : Number(row.load_5_per_core),
           load_5: row.load_5 == null ? null : Number(row.load_5),
+          load_5_max: row.load_5_max == null ? null : Number(row.load_5_max),
           health_latency_ms: row.health_latency_ms === null ? null : Number(row.health_latency_ms),
+          health_latency_max_ms: row.health_latency_max_ms == null ? null : Number(row.health_latency_max_ms),
           health_success_percent: row.healthy_ratio === null ? null : Number(row.healthy_ratio) * 100
         }))
       });
