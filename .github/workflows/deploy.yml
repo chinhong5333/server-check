@@ -1,0 +1,37 @@
+name: Deploy
+
+# Day-to-day work happens on `dev`; only a push (or merge) to `main` deploys to production.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time. Never cancel a running deploy: it may be midway through a database migration.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+# The job only uses SSH, so the GitHub token needs no repository access.
+permissions: {}
+
+jobs:
+  deploy:
+    # A manual run started from another branch must not deploy.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Run update-production on server
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_TARGET: ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+          # Keepalives stop the connection dropping during the quiet npm ci and build phases.
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=6 \
+            "$SSH_TARGET" "bash /opt/lampp/htdocs/server-check/scripts/update-production.sh"
