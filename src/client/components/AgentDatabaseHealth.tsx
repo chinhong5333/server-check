@@ -65,13 +65,12 @@ export function AgentDatabaseHealth({ snapshot, lastAlive, stale, monitored, sou
       <div className="agent-database-health__identity">
         <Database aria-hidden="true" />
         <h3 id="agent-database-health-title">{t("Database Health")}</h3>
-        <span className="agent-database-health__source">{t("Reported by the Middleware API")}</span>
       </div>
       <div className="agent-database-health__tools">
         <span className={`status status--${status.tone}`}><status.Icon aria-hidden="true" />{status.label}</span>
         <button ref={rawTriggerRef} className="button button--secondary agent-database-health__raw-button"
-          type="button" aria-haspopup="dialog" aria-controls="database-raw-response"
-          onClick={() => setRawOpen(true)}><FileJson aria-hidden="true" />{t("View Raw DB Response")}</button>
+          type="button" aria-haspopup="dialog" aria-controls="database-raw-response" title={t("Raw Response")}
+          onClick={() => setRawOpen(true)}><FileJson aria-hidden="true" /><span className="agent-database-health__raw-label">{t("Raw Response")}</span></button>
       </div>
     </header>
 

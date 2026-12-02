@@ -39,6 +39,21 @@ interface AgentFormProps {
   wizard?: { steps: readonly WizardStep[]; initialStep?: number };
 }
 
+const HEARTBEAT_MINUTES = [1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60] as const;
+const ISSUE_ALERT_MINUTES = [5, 10, 15, 30, 60, 120, 360, 720, 1440] as const;
+const RECOVERY_SECONDS = [10, 15, 30, 60, 120, 300] as const;
+const FAILURE_COUNTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
+
+/**
+ * A saved value that is not in a dropdown (for example one written directly to the database) would display the
+ * browser's first option while the form still submits the hidden value and fails validation. Start from the
+ * nearest listed option instead, so the selection shown is the value that will be saved.
+ */
+function nearestOption(value: number | null | undefined, options: readonly number[], fallback: number): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return String(fallback);
+  return String(options.reduce((best, option) => Math.abs(option - value) < Math.abs(best - value) ? option : best));
+}
+
 const WIZARD_SECTIONS: SettingsSection[] = ["server", "resources", "timing"];
 const STEP_MESSAGES: Record<SettingsSection, string> = {
   get server() { return t("Enter a server name."); }, get checks() { return t("Check the health check selection."); },
@@ -66,13 +81,18 @@ export function AgentForm({
   );
   const [cpuLoad, setCpuLoad] = useState(String(initialValues?.load_5_per_core_threshold ?? 1.5));
   const [heartbeatInterval, setHeartbeatInterval] = useState(
-    String(initialValues?.heartbeat_interval_seconds ?? 120)
+    nearestOption(initialValues?.heartbeat_interval_seconds, HEARTBEAT_MINUTES.map((minutes) => minutes * 60), 120)
   );
   const [telegramCooldown, setTelegramCooldown] = useState(
-    String(initialValues?.telegram_alert_cooldown_seconds ?? 900)
+    nearestOption(initialValues?.telegram_alert_cooldown_seconds, ISSUE_ALERT_MINUTES.map((minutes) => minutes * 60), 900)
   );
-  const [recoveryCooldown, setRecoveryCooldown] = useState(String(initialValues?.telegram_recovery_cooldown_seconds ?? DEFAULT_TELEGRAM_RECOVERY_COOLDOWN_SECONDS));
-  const [middlewareFailureThreshold, setMiddlewareFailureThreshold] = useState(String(initialValues?.middleware_failure_threshold ?? 2));
+  // Recovery keeps any saved value the API accepts (10–300 seconds), listed or not.
+  const savedRecovery = initialValues?.telegram_recovery_cooldown_seconds;
+  const [recoveryCooldown, setRecoveryCooldown] = useState(
+    typeof savedRecovery === "number" && Number.isInteger(savedRecovery) && savedRecovery >= 10 && savedRecovery <= 300
+      ? String(savedRecovery) : nearestOption(savedRecovery, RECOVERY_SECONDS, DEFAULT_TELEGRAM_RECOVERY_COOLDOWN_SECONDS)
+  );
+  const [middlewareFailureThreshold, setMiddlewareFailureThreshold] = useState(nearestOption(initialValues?.middleware_failure_threshold, FAILURE_COUNTS, 2));
   const [selectedChecks, setSelectedChecks] = useState<AgentChecks | null>(checks?.initial ?? null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [section, setSection] = useState<SettingsSection>(checks ? "checks" : "resources");
@@ -229,14 +249,14 @@ export function AgentForm({
               <div className="field field--wide middleware-alert-policy">
                 <label htmlFor="agent-middleware-failures">{t("Consecutive Failures Before Alert")}</label>
                 <select id="agent-middleware-failures" aria-describedby="agent-middleware-failures-help" value={middlewareFailureThreshold} onChange={event => setMiddlewareFailureThreshold(event.target.value)}>
-                  {Array.from({length:10},(_,i)=>i+1).map(count=><option key={count} value={count}>{count}</option>)}
+                  {FAILURE_COUNTS.map(count=><option key={count} value={count}>{count}</option>)}
                 </select>
                 <span id="agent-middleware-failures-help" className="field__help">{t("Middleware API failures required before alerting. A successful check resets the count.")}</span>
               </div>
                 <div className="field">
                 <label htmlFor="agent-heartbeat-interval">{t("Alert If No Heartbeat For")}</label>
                   <select id="agent-heartbeat-interval" aria-describedby="agent-heartbeat-help" value={heartbeatInterval} onChange={(event) => setHeartbeatInterval(event.target.value)} required>
-                    {[1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60].map((minutes) => (
+                    {HEARTBEAT_MINUTES.map((minutes) => (
                       <option value={minutes * 60} key={minutes}>{t("{0} min", minutes)}</option>
                     ))}
                   </select>
@@ -245,7 +265,7 @@ export function AgentForm({
                 <div className="field">
                 <label htmlFor="agent-telegram-cooldown">{t("Issue Alert Interval")}</label>
                   <select id="agent-telegram-cooldown" aria-describedby="agent-telegram-cooldown-help" value={telegramCooldown} onChange={(event) => setTelegramCooldown(event.target.value)} required>
-                    {[5, 10, 15, 30, 60, 120, 360, 720, 1440].map((minutes) => (
+                    {ISSUE_ALERT_MINUTES.map((minutes) => (
                       <option value={minutes * 60} key={minutes}>{minutes < 60 ? `${minutes} min` : `${minutes / 60} hr${minutes === 60 ? "" : "s"}`}</option>
                     ))}
                   </select>
@@ -254,7 +274,7 @@ export function AgentForm({
                 <div className="field">
                   <label htmlFor="agent-telegram-recovery">{t("Recovery Interval")}</label>
                   <select id="agent-telegram-recovery" aria-describedby="agent-telegram-recovery-help" value={recoveryCooldown} onChange={event => setRecoveryCooldown(event.target.value)} required>
-                    {[...new Set([10, 15, 30, 60, 120, 300, Number(recoveryCooldown)])].sort((left, right) => left - right).map(seconds => <option key={seconds} value={seconds}>{seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} sec`}</option>)}
+                    {[...new Set([...RECOVERY_SECONDS, Number(recoveryCooldown)])].sort((left, right) => left - right).map(seconds => <option key={seconds} value={seconds}>{seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} sec`}</option>)}
                   </select>
                   <span id="agent-telegram-recovery-help" className="field__help">{t("Short recovery delay; does not reset the issue interval.")}</span>
                 </div>

@@ -451,7 +451,16 @@ export function AgentDetailPage() {
         databaseHealth={resource.data.latest_database_health ?? null} lastAliveDatabaseHealth={resource.data.last_alive_database_health ?? null}
         lastMetricsAt={agent.last_metrics_at} lastHeartbeatAt={agent.last_heartbeat_at}
         intervalSeconds={agent.heartbeat_interval_seconds} telemetryStale={agent.status === "stale"} fetchedAt={resource.fetchedAt}
-        healthApiUrl={v2 ? agent.health_api_url : null} />
+        healthApiUrl={v2 ? agent.health_api_url : null}
+        alertThresholds={{
+          settings: agent,
+          readings: {
+            ram_utilization_percent: latest?.ram?.utilization_percent ?? null,
+            storage_utilization_percent: latest?.storage?.utilization_percent ?? null,
+            load_5: resource.data.latest_load_5 ?? null,
+            cpu_count: cpuCount ?? null
+          }
+        }} />
 
       {/* Ver 2 shows the Middleware API URL inside its health-check card instead. */}
       {v2 ? null : scriptConfiguration}

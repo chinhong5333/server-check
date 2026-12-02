@@ -1,6 +1,7 @@
-import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleSlash, CircleX, Clock3, ExternalLink, Link2, Server } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleSlash, CircleX, Clock3, ExternalLink, Link2, Server, ShieldCheck } from "lucide-react";
 import { useId, useState } from "react";
 import type { AgentChecks, AgentHealthSnapshot, DatabaseHealthSnapshot, LastAliveDatabaseHealth } from "../../shared/contracts";
+import { AgentAlertThresholds, type AlertThresholdReadings, type AlertThresholdSettings } from "./AgentAlertThresholds";
 import { CopyButton } from "./CopyButton";
 import { formatDateTime, formatLatency } from "../lib/format";
 import { statusClock } from "../lib/status-clock";
@@ -42,12 +43,14 @@ function MiddlewareEndpoint({ url }: { url: string }) {
   </div>;
 }
 
-export function AgentHealthChecks({ checks, snapshot, databaseHealth = null, lastAliveDatabaseHealth = null, lastMetricsAt, lastHeartbeatAt, intervalSeconds, telemetryStale, fetchedAt, healthApiUrl = null }: {
+export function AgentHealthChecks({ checks, snapshot, databaseHealth = null, lastAliveDatabaseHealth = null, lastMetricsAt, lastHeartbeatAt, intervalSeconds, telemetryStale, fetchedAt, healthApiUrl = null, alertThresholds = null }: {
   checks: AgentChecks; snapshot: AgentHealthSnapshot | null; lastMetricsAt: number | null;
   databaseHealth?: DatabaseHealthSnapshot | null; lastAliveDatabaseHealth?: LastAliveDatabaseHealth | null; lastHeartbeatAt: number | null;
   intervalSeconds: number; telemetryStale: boolean; fetchedAt?: number | null;
   /** When set, the Middleware API card shows this URL with Copy and Test (Ver 2 layout). */
   healthApiUrl?: string | null;
+  /** When set, an Alert Thresholds panel compares the agent's limits with its latest readings. */
+  alertThresholds?: { settings: AlertThresholdSettings; readings: AlertThresholdReadings } | null;
 }) {
   const asOf = statusClock(fetchedAt);
   const expired = telemetryStale || lastMetricsAt === null || lastHeartbeatAt === null
@@ -66,10 +69,6 @@ export function AgentHealthChecks({ checks, snapshot, databaseHealth = null, las
   const middlewareFailing = cards.some(card => card.key === "middleware_api" && card.failed);
   const database = databaseStatus({ snapshot: databaseHealth, stale: expired, monitored: checks.middleware_api, sourceFailing: middlewareFailing });
   const databaseFailing = checks.middleware_api && databaseHealth !== null && database.tone === "critical";
-  const tones = [...cards.map(card => card.view.tone), database.tone];
-  const tally = (tone: string) => tones.filter(item => item === tone).length;
-  const attention = tally("critical");
-  const notMonitored = cards.filter(card => !checks[card.key]).length + (checks.middleware_api ? 0 : 1);
   const failedServer = cards.find(card => card.failed && card.key !== "middleware_api");
   // One sentence for the most important failure: the middleware first, because the database reading depends on it.
   const problem = middlewareFailing ? {
@@ -84,30 +83,30 @@ export function AgentHealthChecks({ checks, snapshot, databaseHealth = null, las
     message: t("The agent reported this service as inactive.")
   } : null;
   const reportedAt = lastMetricsAt === null ? null : `${formatDateTime(lastMetricsAt)} · ${t("{0} Ago", heartbeatDuration(Math.max(0, asOf - lastMetricsAt)))}`;
+  // The card rows show the time alone; only the failure banner adds how long ago it was.
+  const reportedTime = lastMetricsAt === null ? null : formatDateTime(lastMetricsAt);
   return (
     <section className="agent-health-checks" aria-labelledby="agent-health-checks-title">
       <div className="section-heading"><div><h2 id="agent-health-checks-title">{t("Health Checks")}</h2>
-        <p>{t("Web servers report local service status. Middleware reports HTTP responsiveness.")}</p></div>
-        <div className="agent-health-checks__counts">
-          {attention ? <span className="agent-health-checks__count agent-health-checks__count--critical">{attention === 1 ? t("1 Needs Attention") : t("{0} Need Attention", attention)}</span> : null}
-          {tally("warning") ? <span className="agent-health-checks__count">{t("{0} To Review", tally("warning"))}</span> : null}
-          {tally("healthy") ? <span className="agent-health-checks__count agent-health-checks__count--healthy">{t("{0} Healthy", tally("healthy"))}</span> : null}
-          {tally("stale") ? <span className="agent-health-checks__count">{t("{0} Stale", tally("stale"))}</span> : null}
-          {notMonitored ? <span className="agent-health-checks__count">{t("{0} Not Monitored", notMonitored)}</span> : null}
-        </div></div>
+        <p>{t("Web servers report local service status. Middleware reports HTTP responsiveness.")}</p></div></div>
       {problem ? <div className="agent-health-checks__alert" role="alert">
         <span className="agent-health-checks__alert-icon" aria-hidden="true"><CircleX /></span>
         <div><strong>{problem.title}</strong>
           <p>{problem.message}{reportedAt ? ` ${t("Last report: {0}.", reportedAt)}` : ""}</p></div>
       </div> : null}
+      <div className={`agent-health-checks__panels${alertThresholds ? " agent-health-checks__panels--thresholds" : ""}`}>
+      <section className="agent-health-panel agent-service-checks" aria-labelledby="agent-service-checks-title">
+      <header className="agent-health-panel__header">
+        <div className="agent-health-panel__identity"><ShieldCheck aria-hidden="true" /><h3 id="agent-service-checks-title">{t("Service Checks")}</h3></div>
+      </header>
       <div className="agent-health-checks__grid">
         {cards.map(({ key, result, status, failed, view, title }) => {
           const CheckIcon = key === "middleware_api" ? Link2 : Server;
           const api = key === "middleware_api" ? snapshot?.middleware_api : null;
-          return <div className={`agent-health-check${failed ? " agent-health-check--failing" : ""}${checks[key] ? "" : " agent-health-check--off"}`} key={key} aria-label={title}>
+          return <div className={`agent-health-check agent-health-check--${view.tone}${failed ? " agent-health-check--failing" : ""}${checks[key] ? "" : " agent-health-check--off"}`} key={key} aria-label={title}>
             <div className="agent-health-check__title">
               <span className={`status-tile status-tile--sm status-tile--${view.tone}`} aria-hidden="true"><CheckIcon /></span>
-              <h3>{title}</h3>
+              <h4>{title}</h4>
             </div>
             <span className={`status status--${view.tone}`}><view.Icon aria-hidden="true" />{view.label}</span>
             {key === "middleware_api" && healthApiUrl ? <MiddlewareEndpoint url={healthApiUrl} /> : null}
@@ -116,15 +115,19 @@ export function AgentHealthChecks({ checks, snapshot, databaseHealth = null, las
                 <dd className={failed ? "agent-health-check__bad" : undefined}>{`${api.http_status_code === null ? t("No HTTP Response") : `HTTP ${api.http_status_code}`} · ${formatLatency(api.latency_ms)}`}</dd></div> : null}
               {api?.error_message || api?.error_code ? <div><dt>{t("Error Detail")}</dt><dd className="agent-health-check__detail">{api.error_message || api.error_code}</dd></div> : null}
               {lastMetricsAt ? <div><dt>{key === "middleware_api" ? t("Last Checked") : t("Last Report")}</dt>
-                <dd><time dateTime={new Date(lastMetricsAt).toISOString()}>{reportedAt}</time></dd></div> : null}
+                <dd><time dateTime={new Date(lastMetricsAt).toISOString()}>{reportedTime}</time></dd></div> : null}
             </dl> : <p className="field__help">{!checks[key] ? t("Turned off for this agent.")
               : status === "disabled" ? t("The installed script does not run this check. Rotate the secret to install one that does.")
               : t("Waiting for a report from the installed script.")}</p>}
           </div>;
         })}
       </div>
+      </section>
       <AgentDatabaseHealth snapshot={databaseHealth} lastAlive={lastAliveDatabaseHealth} stale={expired} monitored={checks.middleware_api}
         sourceFailing={middlewareFailing} asOf={asOf} />
+      {alertThresholds ? <AgentAlertThresholds settings={alertThresholds.settings} readings={alertThresholds.readings}
+        middlewareMonitored={checks.middleware_api} /> : null}
+      </div>
     </section>
   );
 }

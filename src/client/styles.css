@@ -4813,12 +4813,40 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 /* Ver 2 drops the helper lines under these two headings. */
 .agent-detail--v2 .agent-script-configuration h2 + p,
 .agent-detail--v2 .agent-health-checks > .section-heading p { display: none; }
-@media (min-width: 64rem) {
-  .agent-detail--v2 .agent-health-checks { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); align-items: start; }
-  .agent-detail--v2 .agent-health-checks > .section-heading { grid-column: 1 / -1; }
-  .agent-detail--v2 .agent-health-checks__grid { grid-template-columns: minmax(0, 1fr); padding: var(--space-md) var(--space-sm) var(--space-md) var(--space-md); }
-  .agent-detail--v2 .agent-database-health { margin: var(--space-md) var(--space-md) var(--space-md) 0; }
+/* Health Checks panels respond to the section's own width, so the sidebar and page padding are already accounted for. */
+.agent-health-checks { container: agent-health-checks / inline-size; }
+@container agent-health-checks (min-width: 40rem) {
+  .agent-health-checks .agent-alert-thresholds__list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Phones: the status pill moves under the check name so the name stays on one line. */
+@container agent-health-checks (max-width: 26rem) {
+  .agent-health-checks .agent-service-checks .agent-health-check { grid-template-columns: minmax(0, 1fr); }
+  .agent-health-checks .agent-service-checks .agent-health-check > .status { justify-self: start; }
+}
+/* Ver 1 keeps the panels stacked, with the three checks and four limits each in one row. */
+@container agent-health-checks (min-width: 70rem) {
+  .page-stack:not(.agent-detail--v2) .agent-service-checks .agent-health-checks__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .page-stack:not(.agent-detail--v2) .agent-alert-thresholds__list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+/* Ver 2, medium width: Service Checks beside Database Health, Alert Thresholds below in two columns. */
+@container agent-health-checks (min-width: 53rem) {
+  .agent-detail--v2 .agent-health-checks__panels { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+  .agent-detail--v2 .agent-health-checks__panels > .agent-alert-thresholds { grid-column: 1 / -1; }
   .agent-detail--v2 .agent-database-health__body { grid-template-columns: minmax(0, 1fr); }
+  .agent-detail--v2 .agent-database-health__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Ver 2, wide: all three panels in one row. Database Health narrows, so its raw button shows only the icon. */
+@container agent-health-checks (min-width: 71rem) {
+  .agent-detail--v2 .agent-health-checks__panels--thresholds { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 0.95fr); }
+  .agent-detail--v2 .agent-health-checks__panels > .agent-alert-thresholds { grid-column: auto; }
+  .agent-detail--v2 .agent-alert-thresholds__list { grid-template-columns: minmax(0, 1fr); }
+  .agent-detail--v2 .agent-health-checks__panels--thresholds .agent-database-health__header { flex-wrap: nowrap; }
+  .agent-detail--v2 .agent-health-checks__panels--thresholds .agent-database-health__raw-button { width: 2rem; min-width: 2rem; padding-inline: 0; justify-content: center; }
+  .agent-detail--v2 .agent-health-checks__panels--thresholds .agent-database-health__raw-label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .agent-detail--v2 .agent-health-checks__panels--thresholds .agent-database-capacity { padding: var(--space-sm); }
+  .agent-detail--v2 .agent-health-checks__panels--thresholds .agent-database-health__body { gap: var(--space-xs); padding: var(--space-sm); }
 }
 .agent-trends { min-width: 0; overflow: clip; border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
 .agent-trends__heading {
@@ -4868,13 +4896,6 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 
 /* Health Checks failure view: the problem is stated first, failing cards turn red, and old database values look old. */
 .agent-health-checks > .section-heading { flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
-.agent-health-checks > .section-heading > .agent-health-checks__counts { display: flex; flex: none; flex-wrap: wrap; gap: var(--space-xs); max-width: 100%; margin-inline-start: auto; }
-.agent-health-checks__count {
-  display: inline-flex; align-items: center; min-height: 1.75rem; padding: 0 var(--space-sm); border: var(--rule-thin) solid var(--color-rule);
-  border-radius: var(--radius-pill); background: var(--color-surface-raised); color: var(--color-ink-2); font-size: var(--text-xs); font-weight: 700; white-space: nowrap;
-}
-.agent-health-checks__count--critical { border-color: var(--color-error-solid); background: var(--color-error-solid); color: var(--color-accent-ink); }
-.agent-health-checks__count--healthy { border-color: var(--color-success-line); background: var(--color-success-surface); color: var(--color-success); }
 .agent-health-checks__alert {
   grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-md);
   margin: var(--space-md) var(--space-md) 0; padding: var(--space-md) var(--space-lg);
@@ -4916,4 +4937,69 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 ::view-transition-new(root) { animation-duration: var(--dur-long); animation-timing-function: var(--ease-in-out); }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+}
+
+/* Health Checks: Service Checks, Database Health, and Alert Thresholds as headed panels. */
+.agent-health-checks__panels { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: var(--space-sm); padding: var(--space-md); }
+.agent-health-checks__panels > .agent-database-health { margin: 0; }
+.agent-health-panel { min-width: 0; display: flex; flex-direction: column; border: var(--rule-thin) solid var(--color-rule); border-radius: 0.75rem; background: var(--color-paper-2); overflow: clip; }
+:root[data-theme="dark"] .agent-health-panel { background: var(--color-paper); }
+.agent-health-checks__panels :is(.agent-health-panel__header, .agent-database-health__header) { min-height: 3.25rem; padding: var(--space-xs) var(--space-sm); }
+.agent-health-panel__header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); border-block-end: var(--rule-thin) solid var(--color-rule); }
+.agent-health-panel__identity { min-width: 0; display: flex; align-items: center; gap: var(--space-xs); }
+.agent-health-panel__identity > svg {
+  box-sizing: content-box; flex: none; width: 1rem; height: 1rem; padding: 0.45rem; border: var(--rule-thin) solid var(--color-accent-line);
+  border-radius: 0.55rem; background: var(--color-info-surface); color: var(--color-accent-text);
+}
+.agent-health-panel__identity h3 { margin: 0; font-size: var(--text-base); }
+
+/* Service Checks: white cards inside the grey panel, one per row unless Ver 1 has room for three. */
+.agent-service-checks .agent-health-checks__grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); padding: var(--space-sm); }
+.agent-service-checks .agent-health-check,
+:root[data-theme="dark"] .agent-service-checks .agent-health-check { background: var(--color-surface-raised); }
+.agent-service-checks .agent-health-check.agent-health-check--failing,
+:root[data-theme="dark"] .agent-service-checks .agent-health-check.agent-health-check--failing { background: var(--color-error-surface); }
+/* The card border carries its status in a bold 2px line, in the same hue as the status pill. */
+.agent-service-checks .agent-health-check { border-width: 2px; }
+.agent-service-checks .agent-health-check.agent-health-check--off { border-style: dashed; border-color: var(--color-neutral); }
+.agent-service-checks .agent-health-check.agent-health-check--healthy { border-color: var(--color-success-fill); }
+.agent-service-checks .agent-health-check.agent-health-check--warning { border-color: var(--color-warning-fill); }
+.agent-service-checks .agent-health-check.agent-health-check--critical { border-color: var(--color-error-fill); }
+.agent-service-checks .agent-health-check.agent-health-check--stale { border-color: var(--color-neutral); }
+.agent-health-check__title h4 { min-width: 0; margin: 0; font-size: var(--text-base); line-height: 1.25; overflow-wrap: anywhere; }
+.agent-health-check--off h4 { color: var(--color-ink-2); }
+
+/* Alert Thresholds: each limit is a card with its latest reading, a meter, and a tick at the limit. */
+.agent-alert-thresholds__list { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); margin: 0; padding: var(--space-sm); list-style: none; }
+.alert-threshold {
+  --threshold-series: var(--color-neutral);
+  min-width: 0; display: grid; align-content: start; gap: var(--space-xs); padding: var(--space-sm) var(--space-md);
+  border: var(--rule-thin) solid var(--color-rule); border-radius: 0.75rem; background: var(--color-surface-raised);
+}
+.alert-threshold[data-series="ram"] { --threshold-series: var(--color-series-ram); }
+.alert-threshold[data-series="storage"] { --threshold-series: var(--color-series-storage); }
+.alert-threshold[data-series="load"] { --threshold-series: var(--color-series-load); }
+.alert-threshold--near { border-color: var(--color-warning-line); background: var(--color-warning-surface); }
+.alert-threshold--over { border-color: var(--color-error-line); background: var(--color-error-surface); }
+.alert-threshold--off { border-style: dashed; border-color: var(--color-neutral); }
+.alert-threshold__top { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-3xs) var(--space-xs); }
+.alert-threshold__label { min-width: 0; display: flex; align-items: center; gap: var(--space-xs); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: 600; }
+.alert-threshold__label > svg { flex: none; width: 0.875rem; height: 0.875rem; color: var(--color-muted); }
+.alert-threshold__dot { flex: none; width: 0.5rem; height: 0.5rem; border-radius: 2px; background: var(--threshold-series); }
+.alert-threshold__value { flex: none; margin-inline-start: auto; color: var(--color-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.alert-threshold__value strong { color: var(--color-ink); font-size: var(--text-md); font-weight: 800; letter-spacing: -0.01em; }
+.alert-threshold__meter { position: relative; height: 0.375rem; margin-block: var(--space-3xs); border-radius: var(--radius-pill); background: var(--color-track); }
+.alert-threshold__meter > i { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: inherit; background: var(--threshold-series); }
+.alert-threshold__meter > b { position: absolute; inset-block: -0.25rem; width: 2px; margin-inline-start: -1px; border-radius: 1px; background: var(--color-ink-2); }
+.alert-threshold__segments { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-2xs); margin-block: var(--space-3xs); }
+.alert-threshold__segments > i { height: 0.375rem; border: var(--rule-thin) dashed var(--color-rule-strong); border-radius: var(--radius-pill); background: var(--color-track); }
+.alert-threshold__segments > i.is-filled { border-style: solid; border-color: var(--color-warning-fill); background: var(--color-warning-fill); }
+.alert-threshold--over .alert-threshold__segments > i.is-filled { border-color: var(--color-error-fill); background: var(--color-error-fill); }
+.alert-threshold__foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3xs) var(--space-sm); color: var(--color-muted); font-size: var(--text-xs); }
+.alert-threshold__foot > span:not(:first-child) { margin-inline-start: auto; color: var(--color-ink-2); font-weight: 700; font-variant-numeric: tabular-nums; }
+.alert-threshold__foot > span.alert-threshold__flag { display: inline-flex; align-items: center; gap: var(--space-2xs); color: var(--color-warning); }
+.alert-threshold__foot > span.alert-threshold__flag--over { color: var(--color-error); }
+.alert-threshold__flag > svg { flex: none; width: 0.8125rem; height: 0.8125rem; }
+@media (max-width: 40rem) {
+  .agent-health-checks__panels { padding: var(--space-sm); }
 }

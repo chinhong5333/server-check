@@ -20,13 +20,13 @@ describe("Agent service health", () => {
     expect(within(screen.getByLabelText("Middleware API")).getByText("HTTP 200 · 18 ms")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Database Health" })).toBeInTheDocument();
     expect(screen.getByText("8.13 GiB")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "View Raw DB Response" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Raw Response" })).toBeInTheDocument();
   });
   it("opens the exact raw database response in a copyable modal", () => {
     render(<AgentHealthChecks checks={{ apache: true, nginx: true, middleware_api: true }} snapshot={snapshot}
       databaseHealth={{ ...databaseHealth, raw: { status: "alive", fragmented_mb: "46.0" } }}
       lastMetricsAt={Date.now()} lastHeartbeatAt={Date.now()} intervalSeconds={120} telemetryStale={false} />);
-    fireEvent.click(screen.getByRole("button", { name: "View Raw DB Response" }));
+    fireEvent.click(screen.getByRole("button", { name: "Raw Response" }));
     const dialog = screen.getByRole("dialog", { name: "Raw DB Response" });
     expect(within(dialog).getByText(/"fragmented_mb": "46.0"/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Copy Raw DB Response" })).toBeInTheDocument();
@@ -41,7 +41,7 @@ describe("Agent service health", () => {
     expect(screen.queryByText("Healthy")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Database Health" })).toBeInTheDocument();
     expect(screen.getByText("No Database Data")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "View Raw DB Response" }));
+    fireEvent.click(screen.getByRole("button", { name: "Raw Response" }));
     const dialog = screen.getByRole("dialog", { name: "Raw DB Response" });
     expect(within(dialog).getByText("No Raw DB Response")).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Copy Raw DB Response" })).not.toBeInTheDocument();
@@ -52,7 +52,7 @@ describe("Agent service health", () => {
     expect(screen.getByRole("heading", { name: "Database Health" })).toBeInTheDocument();
     expect(screen.getByText("Database Not Monitored")).toBeInTheDocument();
     expect(screen.getByText("Not Monitored", { selector: ".agent-database-health .status" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "View Raw DB Response" }));
+    fireEvent.click(screen.getByRole("button", { name: "Raw Response" }));
     expect(screen.getByText("Middleware API monitoring is disabled in the latest generated agent script.")).toBeInTheDocument();
   });
   it("shows a graceful database error without rendering stale capacity values", () => {
@@ -84,6 +84,33 @@ describe("Agent service health", () => {
     expect(screen.getByText("Last Reported Connections")).toBeInTheDocument();
     expect(screen.getAllByText("Last Reported")).toHaveLength(3);
     expect(screen.queryByText("Active Now")).not.toBeInTheDocument();
+  });
+  it("compares each alert threshold with the latest reading", () => {
+    render(<AgentHealthChecks checks={{ apache: true, nginx: true, middleware_api: true }} snapshot={snapshot}
+      lastMetricsAt={Date.now()} lastHeartbeatAt={Date.now()} intervalSeconds={120} telemetryStale={false}
+      alertThresholds={{
+        settings: { ram_available_threshold_percent: 10, disk_available_threshold_percent: 15, load_5_per_core_threshold: 1.5,
+          middleware_failure_threshold: 2, middleware_failure_count: 2 },
+        readings: { ram_utilization_percent: 62, storage_utilization_percent: 82, load_5: 1.24, cpu_count: 4 }
+      }} />);
+    expect(screen.getByRole("heading", { name: "Alert Thresholds" })).toBeInTheDocument();
+    const ram = screen.getByRole("listitem", { name: "RAM Utilization" });
+    expect(within(ram).getByText("Alert When Used ≥ 90.0%")).toBeInTheDocument();
+    expect(within(ram).queryByText(/Headroom/)).not.toBeInTheDocument();
+    expect(within(screen.getByRole("listitem", { name: "Storage Utilization" })).getByText("Near Limit · 3.0%")).toBeInTheDocument();
+    expect(within(screen.getByRole("listitem", { name: "Load Average (5 Min)" })).getByText("1.50 Per Core × 4 Cores")).toBeInTheDocument();
+    expect(within(screen.getByRole("listitem", { name: "Middleware Failures" })).getByText("Over Limit")).toBeInTheDocument();
+  });
+  it("shows missing readings and an unmonitored middleware without inventing values", () => {
+    render(<AgentHealthChecks checks={{ apache: true, nginx: true, middleware_api: false }} snapshot={snapshot}
+      lastMetricsAt={Date.now()} lastHeartbeatAt={Date.now()} intervalSeconds={120} telemetryStale={false}
+      alertThresholds={{
+        settings: { ram_available_threshold_percent: 10, middleware_failure_threshold: 2, middleware_failure_count: 0 },
+        readings: { ram_utilization_percent: null, storage_utilization_percent: null, load_5: null, cpu_count: null }
+      }} />);
+    expect(within(screen.getByRole("listitem", { name: "RAM Utilization" })).getByText("Awaiting Data")).toBeInTheDocument();
+    expect(within(screen.getByRole("listitem", { name: "Storage Utilization" })).getByText("Not Reported")).toBeInTheDocument();
+    expect(within(screen.getByRole("listitem", { name: "Middleware Failures" })).getByText("Not Monitored")).toBeInTheDocument();
   });
   it("keeps unknown, missing, and disabled states distinct", () => {
     expect(checkPresentation(true, "unknown", false).label).toBe("Unknown");

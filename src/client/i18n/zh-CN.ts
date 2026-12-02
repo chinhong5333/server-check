@@ -20,12 +20,6 @@ export const zhCN: Record<string, string> = {
   "{0} Is Not Running": "{0} 未运行",
   "The agent reported this service as inactive.": "探针上报该服务未运行。",
   "Last report: {0}.": "上次上报：{0}。",
-  "1 Needs Attention": "1 项需要关注",
-  "{0} Need Attention": "{0} 项需要关注",
-  "{0} Healthy": "{0} 项正常",
-  "{0} Stale": "{0} 项已过期",
-  "{0} Not Monitored": "{0} 项未监控",
-  "{0} To Review": "{0} 项待查看",
   "{0} agent is awaiting a first report.": "{0} 个探针正在等待首次上报。",
   "{0} agent needs attention.": "{0} 个探针需要关注。",
   "{0} agents are awaiting a first report.": "{0} 个探针正在等待首次上报。",
@@ -937,7 +931,22 @@ export const zhCN: Record<string, string> = {
   "Possible server restart: reported uptime decreased": "服务器可能已重启：上报的运行时长减少",
   "Root storage is low": "根目录存储空间不足",
   "The database did not report alive": "数据库未上报存活状态",
-  "The middleware API did not return HTTP 200": "中间件 API 未返回 HTTP 200"
+  "The middleware API did not return HTTP 200": "中间件 API 未返回 HTTP 200",
+  // Health Checks: Service Checks and Alert Thresholds panels.
+  "Service Checks": "服务检查",
+  "Alert Thresholds": "告警阈值",
+  "Raw Response": "原始响应",
+  "Middleware Failures": "中间件失败次数",
+  "Alert When Used ≥ {0}": "使用率 ≥ {0} 时告警",
+  "{0} used, alert at {1}": "已用 {0}，达到 {1} 时告警",
+  "{0} Per Core × {1} Cores": "每核 {0} × {1} 核",
+  "{0} Per Core": "每核 {0}",
+  "Load {0}, alert at {1}": "负载 {0}，达到 {1} 时告警",
+  "Alert After {0} In A Row": "连续 {0} 次后告警",
+  "{0} Checks Left": "剩余 {0} 次",
+  "{0} of {1} consecutive failures": "连续失败 {0}/{1} 次",
+  "Over Limit": "已超阈值",
+  "Near Limit · {0}": "接近阈值 · {0}"
 };
 
 /** Server causes that include a value. Tried only when no exact key matches. */
