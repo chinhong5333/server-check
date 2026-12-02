@@ -34,4 +34,4 @@ jobs:
           # Keepalives stop the connection dropping during the quiet npm ci and build phases.
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
             -o ServerAliveInterval=30 -o ServerAliveCountMax=6 \
-            "$SSH_TARGET" "bash /opt/lampp/htdocs/server-check/scripts/update-production.sh"
+            "$SSH_TARGET" "bash /opt/projects/server-check/scripts/update-production.sh"
