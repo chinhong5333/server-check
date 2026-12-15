@@ -107,6 +107,7 @@ describe("agent settings update route", () => {
         latest_load_5: rawLoad, last_load_5_per_core: "0.19",
         load_5_per_core_threshold: "1.5"
       }], []];
+      if (sql.includes("FROM incidents")) return [[], []];
       throw new Error("Unexpected query");
     });
     const response = await request(createTestApp()).get("/project-1/agents");
@@ -148,8 +149,9 @@ describe("agent settings update route", () => {
     expect(updateStatement).toContain("middleware_failure_count = IF(middleware_failure_threshold = ?, middleware_failure_count, 0)");
     const saved = transactionExecuteMock.mock.calls.find(([sql])=>String(sql).includes("UPDATE agents"))!;
     expect(String(saved[0]).match(/\?/g)?.length).toBe(saved[1].length);
-    expect(saved[1].slice(8,10)).toEqual([3,3]);
+    expect(saved[1].slice(9,11)).toEqual([3,3]);
     expect(saved[1][1]).toBeNull();
+    expect(saved[1][2]).toBeNull();
     expect(statements.some((sql) => sql.includes("UPDATE incidents"))).toBe(false);
     expect(statements.some((sql) => sql.includes("UPDATE notification_outbox"))).toBe(false);
     expect(statements.some((sql) => sql.includes("'agent.update'"))).toBe(true);
@@ -162,6 +164,26 @@ describe("agent settings update route", () => {
       server_name: "atlas-web-renamed",
       credential_rotated: false
     });
+  });
+
+  it("saves security switches and closes the open alert of a check turned off, leaving other alerts open", async () => {
+    transactionExecuteMock.mockImplementation(async (sql: string) =>
+      sql.includes("SELECT id FROM incidents") ? [[{ id: "77" }], []] : [{ affectedRows: 1 }]);
+    const security_checks = { ssh_logins: true, watched_files: true, listening_ports: false, cloud_assist: true, agent_self_check: true };
+    const response = await request(createTestApp()).put("/project-1/agents/agent-1").send({
+      server_name: "atlas-web-01", ram_available_threshold_percent: 15, disk_available_threshold_percent: 10, load_5_per_core_threshold: 1.5,
+      heartbeat_interval_seconds: 120, telegram_alert_cooldown_seconds: 900, middleware_failure_threshold: 2, security_checks
+    });
+    expect(response.status).toBe(204);
+    const saved = transactionExecuteMock.mock.calls.find(([sql]) => String(sql).includes("UPDATE agents"))!;
+    expect(String(saved[0])).toContain("security_checks_json = COALESCE(?, security_checks_json)");
+    expect(JSON.parse(saved[1][2])).toEqual(security_checks);
+    const select = transactionExecuteMock.mock.calls.find(([sql]) => String(sql).includes("SELECT id FROM incidents"))!;
+    expect(select[1]).toEqual(["31", "listening_ports_changed"]);
+    const resolved = transactionExecuteMock.mock.calls.find(([sql]) => String(sql).includes("UPDATE incidents SET status = 'resolved'"))!;
+    expect(resolved[1][2]).toBe("77");
+    const audit = transactionExecuteMock.mock.calls.find(([sql]) => String(sql).includes("'agent.update'"))!;
+    expect(JSON.parse(String(audit[1][3]))).toMatchObject({ security_checks, closed_security_alerts: 1 });
   });
 
   it("persists optional selections and creates a script without an API URL", async () => {

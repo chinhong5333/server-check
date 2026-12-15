@@ -4,8 +4,8 @@ import { t } from "../i18n";
 
 export function AgentScriptChecks({ value, onChange, disabled = false, help, cannotEnable = [], cannotEnableReason }: {
   value: AgentChecks; onChange: (value: AgentChecks) => void; disabled?: boolean;
-  /** Replaces the default script-generation help text. */
-  help?: string;
+  /** Replaces the default script-generation help text; null shows none. */
+  help?: string | null;
   /** Checks that may be turned off but not on (for example, Middleware API without a saved URL). */
   cannotEnable?: (keyof AgentChecks)[];
   /** Shown inside each locked option, so the reason sits next to the control it explains. */
@@ -35,7 +35,7 @@ export function AgentScriptChecks({ value, onChange, disabled = false, help, can
           );
         })}
       </div>
-      <p className="field__help">{help ?? t("Unchecked services are not monitored. You can change this later in Manage without a new script.")}</p>
+      {help === null ? null : <p className="field__help">{help ?? t("Unchecked services are not monitored. You can change this later in Manage without a new script.")}</p>}
     </fieldset>
   );
 }

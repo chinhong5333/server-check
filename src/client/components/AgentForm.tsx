@@ -1,23 +1,27 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowLeft, ArrowRight, BellRing, Gauge, Save, ShieldCheck } from "lucide-react";
+import { Activity, ArrowLeft, ArrowRight, BellRing, Gauge, ListChecks, LockKeyhole, Save, Server, type LucideIcon } from "lucide-react";
 import {
   updateAgentBodySchema,
   DEFAULT_TELEGRAM_RECOVERY_COOLDOWN_SECONDS,
   type AgentChecks,
   type AgentEditableInput
 } from "../../shared/contracts";
+import type { SecurityChecks } from "../../shared/security";
 import { AgentScriptChecks } from "./AgentScriptChecks";
+import { AgentSecurityChecks, CheckGroup } from "./AgentSecurityChecks";
 import { InlineLoader } from "./Feedback";
 import { useToast } from "./ToastProvider";
 import { WizardSteps, type WizardStep } from "./WizardSteps";
 import { availableFromUtilization, utilizationFromAvailable } from "../lib/format";
 import { t } from "../i18n";
 
-type SettingsSection = "server" | "checks" | "resources" | "timing";
+export type SettingsSection = "server" | "checks" | "resources" | "timing";
+/** One icon per section, shared by the Manage tabs and the Register steps so both read the same. */
+export const SECTION_ICONS: Record<SettingsSection, LucideIcon> = { server: Server, resources: Gauge, timing: BellRing, checks: ListChecks };
 
 /** Validation issue path -> the tab (or wizard step) that holds the field, so a failed save opens the right section. */
 const SECTION_BY_FIELD: Record<string, SettingsSection> = {
-  server_name: "server", checks: "checks",
+  server_name: "server", checks: "checks", security_checks: "checks",
   ram_available_threshold_percent: "resources", disk_available_threshold_percent: "resources", load_5_per_core_threshold: "resources",
   heartbeat_interval_seconds: "timing", telegram_alert_cooldown_seconds: "timing",
   telegram_recovery_cooldown_seconds: "timing", middleware_failure_threshold: "timing"
@@ -31,7 +35,9 @@ interface AgentFormProps {
   error: string | null;
   onSubmit: (values: AgentEditableInput) => void;
   /** Editing an installed agent: shows the check switches; Middleware API can only be turned on when a URL is saved. */
-  checks?: { initial: AgentChecks; middlewareUrlSaved: boolean };
+  checks?: { initial: AgentChecks; middlewareUrlSaved: boolean; security: SecurityChecks };
+  /** Tab shown first when editing (for example Checks, from a Turn On link); defaults to Server. */
+  initialSection?: SettingsSection;
   /**
    * Guided layout: Server, Thresholds and Alert Timing become steps 1–3 of `steps` (later steps belong to the caller);
    * submitLabel names the button on the last of these three.
@@ -68,6 +74,7 @@ export function AgentForm({
   error,
   onSubmit,
   checks,
+  initialSection,
   wizard
 }: AgentFormProps) {
   const { showToast } = useToast();
@@ -94,16 +101,19 @@ export function AgentForm({
   );
   const [middlewareFailureThreshold, setMiddlewareFailureThreshold] = useState(nearestOption(initialValues?.middleware_failure_threshold, FAILURE_COUNTS, 2));
   const [selectedChecks, setSelectedChecks] = useState<AgentChecks | null>(checks?.initial ?? null);
+  const [selectedSecurity, setSelectedSecurity] = useState<SecurityChecks | null>(checks?.security ?? null);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const [section, setSection] = useState<SettingsSection>(checks ? "checks" : "resources");
+  const [section, setSection] = useState<SettingsSection>(initialSection ?? "server");
   const [wizardStep, setWizardStep] = useState(wizard?.initialStep ?? 0);
   const formRef = useRef<HTMLFormElement>(null);
   const isActive = (key: SettingsSection) => wizard ? WIZARD_SECTIONS[wizardStep] === key : section === key;
-  const sections = [
-    ...(checks ? [{ key: "checks", label: t("Health Checks"), short: t("Checks"), icon: ShieldCheck }] as const : []),
-    { key: "resources", label: t("Resource Thresholds"), short: t("Resources"), icon: Gauge },
-    { key: "timing", label: t("Alert Timing"), short: t("Timing"), icon: BellRing }
-  ] as const;
+  // Same names, order and look as the Register steps; editing needs no guide, so tabs show names only.
+  const sections: { key: SettingsSection; label: string }[] = [
+    { key: "server", label: t("Server") },
+    { key: "resources", label: t("Thresholds") },
+    { key: "timing", label: t("Alert Timing") },
+    ...(checks ? [{ key: "checks" as const, label: t("Checks") }] : [])
+  ];
 
   function moveSection(event: KeyboardEvent<HTMLButtonElement>, current: SettingsSection) {
     const keys = sections.map((item) => item.key as SettingsSection);
@@ -118,7 +128,7 @@ export function AgentForm({
   }
 
   useEffect(() => {
-    if (!wizard) { nameInputRef.current?.focus(); return; }
+    if (!wizard) { if (section === "server") nameInputRef.current?.focus(); return; }
     // Each step moves focus to its first field so keyboard and screen-reader users land in the new step.
     formRef.current?.querySelector<HTMLElement>('[data-active="true"] :is(input, select)')?.focus();
   }, [wizard, wizardStep]);
@@ -137,7 +147,7 @@ export function AgentForm({
     if (!validation.success) {
       const invalid = validation.error.issues.map((issue) => SECTION_BY_FIELD[String(issue.path[0])]).find(Boolean);
       if (invalid && wizard) setWizardStep(WIZARD_SECTIONS.indexOf(invalid));
-      else if (invalid && invalid !== "server") setSection(invalid);
+      else if (invalid) setSection(invalid);
       const message = wizard && invalid ? STEP_MESSAGES[invalid] : t("Check the server details, utilization thresholds, missing-heartbeat timeout, and Telegram intervals.");
       setValidationError(message);
       showToast({ tone: "error", message });
@@ -157,7 +167,8 @@ export function AgentForm({
       telegram_alert_cooldown_seconds: Number(telegramCooldown),
       telegram_recovery_cooldown_seconds: Number(recoveryCooldown),
       middleware_failure_threshold: Number(middlewareFailureThreshold),
-      ...(selectedChecks ? { checks: selectedChecks } : {})
+      ...(selectedChecks ? { checks: selectedChecks } : {}),
+      ...(selectedSecurity ? { security_checks: selectedSecurity } : {})
     });
   }
 
@@ -201,24 +212,29 @@ export function AgentForm({
         aria-busy={submitting}
         aria-describedby={message ? "agent-form-error" : undefined}
       >
-        {wizard ? <WizardSteps steps={wizard.steps} current={wizardStep} label={t("Agent Registration Progress")} variant="bar" /> : serverDetails}
+        {wizard ? <WizardSteps steps={wizard.steps} current={wizardStep} label={t("Agent Registration Progress")} variant="bar" /> : null}
 
         <div className="agent-settings-tabs field--wide">
-          {wizard ? null : <div className="history-tabs__list" role="tablist" aria-label={t("Agent Settings Sections")}>
-            {sections.map(({ key, label, short, icon: Icon }) => <button key={key} id={`agent-settings-tab-${key}`} className="history-tabs__tab" type="button" role="tab" aria-label={label}
+          {wizard ? null : <div className="step-tabs" role="tablist" aria-label={t("Agent Settings Sections")}>
+            {sections.map(({ key, label }) => { const Icon = SECTION_ICONS[key]; return <button key={key} id={`agent-settings-tab-${key}`} className="step-tabs__item" type="button" role="tab"
               aria-selected={section === key} aria-controls={`agent-settings-panel-${key}`} tabIndex={section === key ? 0 : -1}
               onClick={() => setSection(key)} onKeyDown={(event) => moveSection(event, key)}>
-              <Icon aria-hidden="true" /><span className="agent-settings-tab__label">{label}</span><span className="agent-settings-tab__short">{short}</span>
-            </button>)}
+              <Icon aria-hidden="true" className="step-tabs__icon" /><span className="step-tabs__label">{label}</span>
+            </button>; })}
           </div>}
           {/* Inactive panels stay laid out (hidden + inert) so the modal height does not jump between sections. */}
           <div className="agent-settings-panels">
-            {wizard ? <div {...panelProps("server")}>{serverDetails}</div> : null}
-            {selectedChecks && checks ? <div {...panelProps("checks")}>
-              <AgentScriptChecks value={selectedChecks} onChange={setSelectedChecks}
-                cannotEnable={checks.middlewareUrlSaved ? [] : ["middleware_api"]}
-                cannotEnableReason={t("Needs a saved Middleware API URL. Add one with Rotate And Generate Script.")}
-                help={t("Changes apply on the next heartbeat. Agents on a script older than 1.5.0 show Needs New Script for checks it does not run.")} />
+            <div {...panelProps("server")}>{serverDetails}</div>
+            {selectedChecks && selectedSecurity && checks ? <div {...panelProps("checks")} className="check-groups">
+              <CheckGroup id="agent-health-checks-group" title={t("Health Checks")} Icon={Activity}>
+                <AgentScriptChecks value={selectedChecks} onChange={setSelectedChecks} help={null}
+                  cannotEnable={checks.middlewareUrlSaved ? [] : ["middleware_api"]}
+                  cannotEnableReason={t("Needs a saved Middleware API URL. Add one with Rotate And Generate Script.")} />
+              </CheckGroup>
+              <CheckGroup id="agent-security-checks-group" title={t("Security Checks")} Icon={LockKeyhole}>
+                <AgentSecurityChecks value={selectedSecurity} onChange={setSelectedSecurity}
+                  help={t("The agent always sends this data and Server Check keeps saving it. An unchecked check raises no alerts. No new script needed.")} />
+              </CheckGroup>
             </div> : null}
             <div {...panelProps("resources")}>
           <fieldset className="form-section">

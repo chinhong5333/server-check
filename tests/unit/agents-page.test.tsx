@@ -279,15 +279,17 @@ describe("project-scoped agents page", () => {
       await screen.findByRole("heading", { level: 1, name: "Operations Overview" })
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("Project summary")).not.toBeInTheDocument();
+    prepareActions("Project Atlas");
+    fireEvent.click(screen.getByRole("button", { name: "More Actions For Project Atlas" }));
     expect(screen.getByRole("button", { name: "Rename Project" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete Project" })).toBeInTheDocument();
     expect(screen.queryByText("Open incidents")).not.toBeInTheDocument();
     expect(screen.queryByText("RAM alert below")).not.toBeInTheDocument();
     expect(screen.getAllByText("RAM")).toHaveLength(2);
     expect(screen.getByText("56.0%")).toBeInTheDocument();
-    expect(screen.getAllByText("Root Disk")).toHaveLength(2);
+    expect(screen.getAllByText("Disk")).toHaveLength(2);
     expect(screen.getByText("38.0%")).toBeInTheDocument();
-    expect(screen.getAllByText("Load/Core")).toHaveLength(2);
+    expect(screen.getAllByText("Load")).toHaveLength(2);
     expect(screen.getByText("0.40")).toBeInTheDocument();
     expect(screen.queryByText("0.4x")).not.toBeInTheDocument();
     expect(screen.queryByText("CPU Load")).not.toBeInTheDocument();
@@ -307,6 +309,7 @@ describe("project-scoped agents page", () => {
       "Agent Name",
       "Resource Use",
       "Health Checks",
+      "Security Checks",
       "Activity",
       "Actions",
     ]);
@@ -422,7 +425,7 @@ describe("project-scoped agents page", () => {
       target: { value: "atlas-api-01" }
     });
     expect(screen.queryByLabelText("Middleware API URL")).not.toBeInTheDocument();
-    for (const step of ["Next: Thresholds", "Next: Alert Timing", "Next: Health Checks"]) fireEvent.click(screen.getByRole("button", { name: step }));
+    for (const step of ["Next: Thresholds", "Next: Alert Timing", "Next: Checks"]) fireEvent.click(screen.getByRole("button", { name: step }));
     expect(within(screen.getByRole("list", { name: "Agent Registration Progress" })).getAllByRole("listitem")[3]).toHaveAttribute("aria-current", "step");
     fireEvent.change(screen.getByLabelText("Middleware API URL"), {
       target: { value: "https://api.atlas.example.com/health" }
@@ -438,6 +441,7 @@ describe("project-scoped agents page", () => {
             server_name: "atlas-api-01",
             health_api_url: "https://api.atlas.example.com/health",
             checks: { apache: true, nginx: false, middleware_api: true },
+            security_checks: { ssh_logins: true, watched_files: true, listening_ports: true, cloud_assist: true, agent_self_check: true },
             ram_available_threshold_percent: 15,
             disk_available_threshold_percent: 10,
             load_5_per_core_threshold: 1.5,
@@ -465,7 +469,7 @@ describe("project-scoped agents page", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Register Agent" }));
     fireEvent.change(screen.getByLabelText("Server Name"), { target: { value: "atlas-api-01" } });
-    for (const step of ["Next: Thresholds", "Next: Alert Timing", "Next: Health Checks"]) fireEvent.click(screen.getByRole("button", { name: step }));
+    for (const step of ["Next: Thresholds", "Next: Alert Timing", "Next: Checks"]) fireEvent.click(screen.getByRole("button", { name: step }));
     fireEvent.change(screen.getByLabelText("Middleware API URL"), {
       target: { value: "https://api.atlas.example.com/health" }
     });
@@ -526,7 +530,8 @@ describe("project-scoped agents page", () => {
             telegram_alert_cooldown_seconds: 900,
             telegram_recovery_cooldown_seconds: 30,
             middleware_failure_threshold: 2,
-            checks: { apache: true, nginx: false, middleware_api: true }
+            checks: { apache: true, nginx: false, middleware_api: true },
+            security_checks: { ssh_logins: true, watched_files: true, listening_ports: true, cloud_assist: true, agent_self_check: true }
           })
         }
       )

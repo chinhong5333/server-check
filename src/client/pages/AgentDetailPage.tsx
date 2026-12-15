@@ -1,7 +1,7 @@
 import { hasPermission } from "../../shared/permissions";
 import { NotificationGroupBar } from "../components/NotificationGroup";
 import { ArrowLeft, CircleHelp, ExternalLink, Link2, Server, X } from "lucide-react";
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { DEFAULT_AGENT_CHECKS, type AgentChecks, type AgentHealthSnapshot, type AgentIncidentLog, type DatabaseHealthSnapshot, type LastAliveDatabaseHealth, type TelegramDeliverySummary } from "../../shared/contracts";
 import { AgentHealthChecks } from "../components/AgentHealthChecks";
@@ -11,14 +11,14 @@ import { RotateAgentSecretButton } from "../components/RotateAgentSecretButton";
 import type { AgentLatestResources, CapacitySnapshot } from "../../shared/contracts";
 import { apiFetch } from "../api";
 import { useAuth } from "../auth/AuthProvider";
-import { AgentIncidentHistory } from "../components/AgentIncidentHistory";
+import { AgentSecurity } from "../components/AgentSecurity";
+import { IncidentThreads } from "../components/IncidentThreads";
 import { AgentHeartbeatSummary } from "../components/AgentHeartbeatSummary";
 import { AgentStatusOverview, ReadingTile } from "../components/AgentStatusOverview";
 import { MaintenanceControl } from "../components/MaintenanceControl";
 import { CHART_INTERVALS, useChartInterval } from "../hooks/useChartInterval";
 import { TradingViewMetricChart } from "../components/TradingViewMetricChart";
 import { endOnLatestReading } from "../lib/tradingview-data";
-import { AgentTelegramDeliveryLog } from "../components/AgentTelegramDeliveryLog";
 import { EmptyState, ErrorState, PageSkeleton } from "../components/Feedback";
 import { ModalDialog } from "../components/ModalDialog";
 import { MetricValue } from "../components/MetricValue";
@@ -113,8 +113,6 @@ function IntervalControl({ label, value, onChange }: { label: string; value: num
   </div>;
 }
 
-const historyTabIds = ["incidents", "telegram"] as const;
-type HistoryTabId = typeof historyTabIds[number];
 
 const serverStateDefinitions = [
   {
@@ -233,9 +231,10 @@ export function AgentDetailPage() {
   }, []);
   const { user } = useAuth();
   const { agentId, projectId } = useParams<{ agentId: string; projectId: string }>();
-  const [activeHistoryTab, setActiveHistoryTab] = useState<HistoryTabId>("incidents");
   const [serverStateHelpOpen, setServerStateHelpOpen] = useState(false);
   const [maintenanceActive, setMaintenanceActive] = useState(false);
+  /** Bumped by a Turn On link in Security Checks; Manage opens on its Checks tab. */
+  const [openChecks, setOpenChecks] = useState(0);
   const [layout, setLayout] = useState<DetailLayout>(storedLayout);
   const [trendInterval, setTrendInterval] = useState(1800);
   const chooseLayout = (next: DetailLayout) => {
@@ -298,22 +297,6 @@ export function AgentDetailPage() {
     storage: agent.disk_available_threshold_percent == null ? null : 100 - agent.disk_available_threshold_percent,
     load: agent.load_5_per_core_threshold == null || !cpuCount ? null : agent.load_5_per_core_threshold * cpuCount
   };
-  const selectHistoryTab = (tabId: HistoryTabId) => {
-    setActiveHistoryTab(tabId);
-    queueMicrotask(() => document.getElementById(`agent-history-tab-${tabId}`)?.focus());
-  };
-  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentTab: HistoryTabId) => {
-    const currentIndex = historyTabIds.indexOf(currentTab);
-    let nextIndex = currentIndex;
-    if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % historyTabIds.length;
-    else if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + historyTabIds.length) % historyTabIds.length;
-    else if (event.key === "Home") nextIndex = 0;
-    else if (event.key === "End") nextIndex = historyTabIds.length - 1;
-    else return;
-    event.preventDefault();
-    selectHistoryTab(historyTabIds[nextIndex]);
-  };
-
   const v2 = layout === "v2";
   const sharedInterval = v2 ? trendInterval : undefined;
   const serverStateHelp = (
@@ -393,7 +376,7 @@ export function AgentDetailPage() {
           </div>
         </div>
         <div className="agent-detail-actions" hidden={!hasPermission(user, "edit_agent_settings") && !hasPermission(user, "rotate_agent_secrets")}>
-          {hasPermission(user, "edit_agent_settings") && <ManageAgentButton agentId={agent.id} projectId={agent.project_id} agentName={agent.server_name} onSaved={resource.reload} />}
+          {hasPermission(user, "edit_agent_settings") && <ManageAgentButton agentId={agent.id} projectId={agent.project_id} agentName={agent.server_name} onSaved={resource.reload} openChecks={openChecks} />}
           <MaintenanceControl key={`maintenance:${agent.id}`} endpoint={`/api/v1/projects/${encodeURIComponent(agent.project_id)}/agents/${encodeURIComponent(agent.id)}/maintenance`}
             scope="Agent" detailsTargetId="agent-maintenance-details" canManage={hasPermission(user, "edit_agent_settings")} onChanged={resource.reload} onActiveChange={setMaintenanceActive} />
           {hasPermission(user, "rotate_agent_secrets") && <RotateAgentSecretButton agentId={agent.id} projectId={agent.project_id} agentName={agent.server_name}
@@ -462,6 +445,8 @@ export function AgentDetailPage() {
           }
         }} />
 
+      <AgentSecurity agentId={agent.id} canManage={hasPermission(user, "edit_agent_settings")} onTurnOn={() => setOpenChecks((count) => count + 1)} />
+
       {/* Ver 2 shows the Middleware API URL inside its health-check card instead. */}
       {v2 ? null : scriptConfiguration}
 
@@ -478,60 +463,23 @@ export function AgentDetailPage() {
         </section>
       ) : noMetricHistory ? metricEmptyState : charts}
 
-      <section className="history-tabs" aria-labelledby="agent-history-records-title">
-        <div className="history-tabs__heading">
-          <h2 id="agent-history-records-title">{t("History Records")}</h2>
-        </div>
-        <div className="history-tabs__list" role="tablist" aria-label={t("Agent History Records")}>
-          <button
-            id="agent-history-tab-incidents"
-            className="history-tabs__tab"
-            type="button"
-            role="tab"
-            aria-selected={activeHistoryTab === "incidents"}
-            aria-controls="agent-history-panel-incidents"
-            tabIndex={activeHistoryTab === "incidents" ? 0 : -1}
-            onClick={() => selectHistoryTab("incidents")}
-            onKeyDown={(event) => handleTabKeyDown(event, "incidents")}
-          >
-            {t("Incident History")}
-            {incidents.status === "success" ? <span className="numeric">{incidents.data?.length ?? 0}</span> : null}
-          </button>
-          <button
-            id="agent-history-tab-telegram"
-            className="history-tabs__tab"
-            type="button"
-            role="tab"
-            aria-selected={activeHistoryTab === "telegram"}
-            aria-controls="agent-history-panel-telegram"
-            tabIndex={activeHistoryTab === "telegram" ? 0 : -1}
-            onClick={() => selectHistoryTab("telegram")}
-            onKeyDown={(event) => handleTabKeyDown(event, "telegram")}
-          >
-            {t("Telegram Delivery Log")}
-            {telegramDeliveries.status === "success" ? <span className="numeric">{telegramDeliveries.data?.length ?? 0}</span> : null}
-          </button>
-        </div>
-
-        {activeHistoryTab === "incidents" ? (
-          <div id="agent-history-panel-incidents" role="tabpanel" aria-labelledby="agent-history-tab-incidents" tabIndex={0}>
-            {incidents.status === "loading" ? <PageSkeleton rows={4} /> : null}
-            {incidents.status === "error" ? (
-              <ErrorState title={t("Couldn't Load Agent Incidents")} message={incidents.error?.message ?? t("Try again.")} onRetry={incidents.reload} />
-            ) : null}
-            {incidents.status === "success" ? <AgentIncidentHistory incidents={incidents.data ?? []} /> : null}
+      {incidents.status === "success" && telegramDeliveries.status === "success" ? (
+        <IncidentThreads incidents={incidents.data ?? []} deliveries={telegramDeliveries.data ?? []}
+          cancellation={hasPermission(user, "edit_agent_settings") ? { agentId: agent.id, agentName: agent.server_name, onCancelled: telegramDeliveries.reload } : undefined} />
+      ) : (
+        <section className="history-tabs" aria-labelledby="agent-history-records-title">
+          <div className="history-tabs__heading">
+            <h2 id="agent-history-records-title">{t("History Records")}</h2>
           </div>
-        ) : (
-          <div id="agent-history-panel-telegram" role="tabpanel" aria-labelledby="agent-history-tab-telegram" tabIndex={0}>
-            {telegramDeliveries.status === "loading" ? <PageSkeleton rows={4} /> : null}
-            {telegramDeliveries.status === "error" ? (
-              <ErrorState title={t("Couldn't Load Telegram Delivery Log")} message={telegramDeliveries.error?.message ?? t("Try again.")} onRetry={telegramDeliveries.reload} />
-            ) : null}
-            {telegramDeliveries.status === "success" ? <AgentTelegramDeliveryLog deliveries={telegramDeliveries.data ?? []}
-              cancellation={hasPermission(user, "edit_agent_settings") ? { agentId: resource.data.agent.id, agentName: resource.data.agent.server_name, onCancelled: telegramDeliveries.reload } : undefined} /> : null}
-          </div>
-        )}
-      </section>
+          {incidents.status === "loading" || telegramDeliveries.status === "loading" ? <PageSkeleton rows={4} /> : null}
+          {incidents.status === "error" ? (
+            <ErrorState title={t("Couldn't Load Agent Incidents")} message={incidents.error?.message ?? t("Try again.")} onRetry={incidents.reload} />
+          ) : null}
+          {telegramDeliveries.status === "error" ? (
+            <ErrorState title={t("Couldn't Load Telegram Delivery Log")} message={telegramDeliveries.error?.message ?? t("Try again.")} onRetry={telegramDeliveries.reload} />
+          ) : null}
+        </section>
+      )}
     </div>
   );
 }

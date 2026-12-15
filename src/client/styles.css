@@ -46,6 +46,8 @@
 .member-status { display: block; margin-block-start: var(--space-2xs); font-size: var(--text-xs); }
 .member-status--enabled { color: var(--color-success); }
 .member-status--disabled { color: var(--color-error); }
+.member-status--pending { color: var(--color-warning); }
+.member-actions > .icon-button { flex: 0 0 auto; }
 .member-permission-details { display: grid; gap: var(--space-md); padding: var(--space-lg); }
 .member-permission-details ul { list-style: none; display: grid; gap: var(--space-xs); padding: 0; margin: 0; }
 .member-permission-details li { display: flex; align-items: start; gap: var(--space-xs); padding-block: var(--space-xs); }
@@ -1390,39 +1392,10 @@ pre,
   line-height: 1;
 }
 
-.agent-database-capacity__value span,
-.agent-database-capacity__percent {
+.agent-database-capacity__value span {
   color: var(--color-muted);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
-}
-
-.agent-database-capacity__percent { color: var(--color-ink-2); }
-
-.agent-database-capacity__meter {
-  width: 100%;
-  height: .375rem;
-  overflow: clip;
-  appearance: none;
-  accent-color: var(--color-accent);
-  background: var(--color-paper-3);
-  border: 0;
-  border-radius: var(--radius-pill);
-}
-
-.agent-database-capacity__meter::-webkit-progress-bar {
-  background: var(--color-paper-3);
-  border-radius: var(--radius-pill);
-}
-
-.agent-database-capacity__meter::-webkit-progress-value {
-  background: var(--color-accent);
-  border-radius: var(--radius-pill);
-}
-
-.agent-database-capacity__meter::-moz-progress-bar {
-  background: var(--color-accent);
-  border-radius: var(--radius-pill);
 }
 
 .agent-database-health__metrics {
@@ -3627,10 +3600,12 @@ button.back-link {
   .agent-roster-surface--inventory td.roster-resources-cell::before, .agent-roster-surface--inventory .row-action::before { display: none; }
   .agent-roster-surface--inventory td.roster-checks-cell::before { font-size: var(--text-sm); color: var(--color-muted); font-weight: 500; margin-block-end: var(--space-xs); }
   .agent-roster-surface--inventory .roster-resources { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-md); }
-  .agent-roster-surface--inventory .roster-resource > div { display: grid; gap: var(--space-xs); justify-content: start; }
-  .agent-roster-surface--inventory .roster-resource .numeric { font-size: var(--text-base); }
-  .agent-roster-surface--inventory .roster-resource > div > span:first-child { font-size: var(--text-sm); }
-  .agent-roster-surface--inventory .roster-resource progress { margin-block-start: var(--space-2xs); }
+  .agent-roster-surface--inventory .roster-resource { gap: 0.3rem; }
+  .agent-roster-surface--inventory .roster-resource > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2xs); }
+  .agent-roster-surface--inventory .roster-resource > div > span:first-child { font-size: var(--text-xs); font-weight: 500; color: var(--color-muted); }
+  .agent-roster-surface--inventory .roster-resource .numeric { font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 600; }
+  .agent-roster-surface--inventory .roster-resource progress,
+  .agent-roster-surface--inventory .roster-resource__empty { height: 4px; }
   .agent-roster-surface--inventory .roster-no-results { display: block !important; }
   .agent-roster-surface--inventory .roster-no-results > td { padding: var(--space-lg); }
 }
@@ -3642,10 +3617,14 @@ button.back-link {
 }
 @container agent-roster (max-width: 38rem) {
   .roster-toolbar { flex-direction: column-reverse; align-items: stretch; gap: var(--space-xs); padding: var(--space-md); }
-  .roster-search { width: 100%; }
-  .roster-filters { justify-content: space-between; gap: 0; }
-  .roster-filters button { padding-inline: var(--space-xs); }
   .roster-footer { padding-inline: var(--space-md); }
+}
+/* Phone toolbar: the search box spans the row (no auto margin pushing it off screen),
+ * and the four filters sit in a 2 × 2 grid because they no longer fit one row. */
+@container agent-roster (max-width: 38rem) {
+  .agent-roster-surface .roster-toolbar > .roster-search { width: 100%; margin-inline-start: 0; box-sizing: border-box; }
+  .agent-roster-surface .roster-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agent-roster-surface .roster-filters button { min-width: 0; padding-inline: var(--space-sm); }
 }
 
 /* ==========================================================================
@@ -3881,9 +3860,6 @@ h2, h3 { font-weight: 700; letter-spacing: -0.012em; }
 .roster-resource progress[data-level="critical"]::-moz-progress-bar { background: var(--color-error-fill); }
 .roster-resources--stale progress::-webkit-progress-value { background: var(--color-neutral); }
 .roster-resources--stale progress::-moz-progress-bar { background: var(--color-neutral); }
-.roster-resource:nth-child(3) .numeric {
-  padding: 0.05rem 0.45rem; border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-sm); background: var(--color-paper-2);
-}
 /* Health checks read as chips: icon + name, failures filled red; the status label stays for assistive tech. */
 .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks { display: block; width: 100%; }
 .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks > tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.375rem; }
@@ -4056,18 +4032,11 @@ h2, h3 { font-weight: 700; letter-spacing: -0.012em; }
 }
 .agent-database-health__body { grid-template-columns: minmax(16rem, 1fr) minmax(0, 1.6fr); gap: var(--space-sm); padding: var(--space-sm); }
 .agent-database-capacity {
-  gap: var(--space-xs); padding: var(--space-sm) var(--space-md); border: var(--rule-thin) solid var(--color-rule);
+  gap: var(--space-3xs); padding: var(--space-xs) var(--space-sm); border: var(--rule-thin) solid var(--color-rule);
   border-radius: 0.65rem; background: var(--color-surface-raised);
 }
-.agent-database-capacity__value strong { font-family: var(--font-body); font-size: var(--text-xl); font-weight: 800; letter-spacing: -0.02em; }
+.agent-database-capacity__value strong { font-family: var(--font-body); font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.02em; }
 .agent-database-capacity__value span { font-family: var(--font-body); font-weight: 600; }
-.agent-database-capacity__percent {
-  display: inline-flex; align-items: center; min-height: 1.75rem; padding: 0 var(--space-xs); border-radius: var(--radius-sm);
-  background: var(--color-info-surface); color: var(--color-accent-text); font-family: var(--font-body); font-weight: 800;
-}
-.agent-database-capacity__meter { height: 0.55rem; background: var(--color-track); }
-.agent-database-capacity__meter::-webkit-progress-bar { background: var(--color-track); }
-.agent-database-capacity__footer span:last-child { color: var(--color-success); font-weight: 600; }
 .agent-database-health__metrics { gap: var(--space-xs); }
 .agent-database-health__metrics > div,
 .agent-database-health__metrics > div + div,
@@ -4075,7 +4044,26 @@ h2, h3 { font-weight: 700; letter-spacing: -0.012em; }
   gap: 0.15rem; padding: var(--space-xs) var(--space-sm); border: var(--rule-thin) solid var(--color-rule);
   border-radius: 0.65rem; background: var(--color-surface-raised);
 }
-.agent-database-health__metrics dd { font-family: var(--font-body); font-size: 1.3rem; font-weight: 800; letter-spacing: -0.02em; }
+.agent-database-health__metrics dd { font-family: var(--font-body); font-size: var(--text-lg); font-weight: 800; letter-spacing: -0.02em; }
+/* Tile titles read like the Alert Thresholds titles: muted icon, ink text, small semibold. The value and its note sit at the tile foot. */
+.agent-database-capacity__label,
+.agent-database-health__metrics dt { min-width: 0; display: flex; align-items: center; gap: var(--space-xs); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: 600; }
+.agent-database-capacity__label > svg,
+.agent-database-health__metrics dt > svg { flex: none; width: 0.875rem; height: 0.875rem; color: var(--color-muted); }
+/* Current Connections reads like the rows below it: title on the left, count on the right. */
+.agent-database-capacity { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title value" "note value"; align-content: center; column-gap: var(--space-sm); }
+.agent-database-capacity__heading { display: contents; }
+.agent-database-capacity__label { grid-area: title; }
+.agent-database-capacity__value { grid-area: value; align-self: center; }
+.agent-database-capacity__footer { grid-area: note; }
+.agent-database-capacity__value { flex: none; gap: var(--space-2xs); white-space: nowrap; }
+.agent-database-health__metrics > div:nth-child(n) {
+  grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title value" "note value";
+  align-content: center; column-gap: var(--space-sm); row-gap: var(--space-3xs);
+}
+.agent-database-health__metrics dt { grid-area: title; }
+.agent-database-health__metrics > div > span { grid-area: note; }
+.agent-database-health__metrics dd { grid-area: value; align-self: center; margin: 0; line-height: 1.1; text-align: end; white-space: nowrap; }
 .agent-database-health__error, .agent-database-health__empty { margin: var(--space-sm); border-radius: 0.65rem; }
 .agent-database-health__last-recorded {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); margin: 0; padding: 0 var(--space-sm);
@@ -4266,6 +4254,11 @@ h2, h3 { font-weight: 700; letter-spacing: -0.012em; }
 
 /* Modal headers: centre the title block against the close button so the band spacing is even. */
 .agent-dialog__surface > .section-heading { align-items: center; }
+/* A header with only a title (no sub-line) is a slim band: the close button sets its height, not extra padding. */
+.agent-dialog .agent-dialog__surface > .section-heading:not(:has(p)) { padding-block: var(--space-xs); padding-inline-end: var(--space-xs); }
+/* Same band height whether or not the header has a close button (confirm dialogs have none). */
+.agent-dialog .agent-dialog__surface > .section-heading:not(:has(p)) { box-sizing: border-box; min-height: calc(44px + var(--space-xs) * 2); }
+.agent-dialog .agent-dialog__surface > .section-heading:not(:has(p)) h2 { font-size: var(--text-md); }
 
 /* Delete Agent: standard modal shell; the danger tone lives only in the notice and the action. */
 .agent-delete-dialog { display: grid; gap: var(--space-md); }
@@ -4356,20 +4349,13 @@ h2, h3 { font-weight: 700; letter-spacing: -0.012em; }
 /* Agent settings: Health Checks / Resource Thresholds / Alert Timing as switchable sections.
  * All panels share one grid cell so the modal keeps the tallest panel's height; the tab names the section, so legends are screen-reader only. */
 .agent-settings-tabs { display: grid; gap: var(--space-md); min-width: 0; }
-.agent-settings-tabs > .history-tabs__list { width: 100%; }
-.agent-settings-tabs .history-tabs__tab { flex: 1 1 0; min-width: 0; gap: var(--space-xs); padding-inline: var(--space-sm); }
-.agent-settings-tabs .history-tabs__tab > svg { width: 1rem; height: 1rem; flex: none; }
 .agent-settings-panels { display: grid; min-width: 0; }
 .agent-settings-panels > [data-active] { grid-area: 1 / 1; min-width: 0; }
 .agent-settings-panels > [data-active][data-active="false"] { visibility: hidden; }
 .agent-settings-panels legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .agent-settings-panels .form-section { margin: 0; }
-.agent-settings-tab__short { display: none; }
 /* Phones: short one-line tab names (the full name stays the accessible label) and panels take their own height. */
 @media (max-width: 39.999rem) {
-  .agent-settings-tabs .history-tabs__tab { gap: var(--space-2xs); min-height: 44px; padding-inline: var(--space-xs); font-size: var(--text-sm); }
-  .agent-settings-tab__label { display: none; }
-  .agent-settings-tab__short { display: inline; }
   .agent-settings-panels > [data-active][data-active="false"] { display: none; }
 }
 .agent-settings-panels .form-section { border: 0; padding-block-start: 0; }
@@ -4458,7 +4444,7 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 /* Agent form modals (Register wizard, Edit, Manage): narrow single column, one field per row, Back left / Next right.
  * In the wizard the progress caption names the current step, so the section legend stays visually hidden. */
 .wizard-steps { grid-template-columns: repeat(var(--wizard-steps, 2), minmax(0, 1fr)); }
-.agent-settings-form--wizard > :is(.wizard-steps, .wizard-progress, .agent-settings-tabs) { grid-column: 1 / -1; }
+.agent-settings-form--wizard > :is(.wizard-steps, .step-tabs, .agent-settings-tabs, .check-groups) { grid-column: 1 / -1; }
 .agent-wizard-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
 .agent-dialog--stacked { width: min(40rem, calc(100% - (var(--space-md) * 2))); }
 .agent-dialog--stacked .agent-settings-form { grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
@@ -4471,10 +4457,9 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 /* Step 1 has no Back: drop its placeholder so Next keeps the full width on phones and the right edge on desktop. */
 .agent-dialog--stacked .agent-wizard-actions > span:empty { display: none; }
 .agent-dialog--stacked .agent-wizard-actions > .button--primary { margin-inline-start: auto; }
-/* Every step or tab keeps one modal height, sized to the tallest one (Alert Timing), so the modal never jumps.
+/* Register and Manage keep one modal height on every step and tab, so the modal never jumps.
  * The actions sit at the bottom; longer content (small screens, Chinese copy) scrolls under them. */
-.agent-dialog--stacked { --stacked-height: 55rem; }
-.agent-dialog--stacked:has(.agent-settings-form--wizard) { --stacked-height: 45rem; }
+.agent-dialog--stacked { --stacked-height: 50rem; }
 /* Only the form scrolls: the header band stays full width and in view, and the form always reserves its scrollbar
  * space at the modal's right edge, so a step or tab that scrolls keeps the same field width as one that fits.
  * The small inline-start/top padding keeps focus rings from being clipped by the scroll edge. */
@@ -4486,37 +4471,11 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
   margin-inline: -4px calc(var(--space-md) * -1); padding: 4px var(--space-md) 0 4px;
 }
 .agent-dialog--stacked .agent-settings-panels > [data-active][data-active="false"] { display: none; }
-/* Section tabs as three separate cards, so each one reads as something to click; the selected card takes the accent. */
-/* Cards size to their label, then share the spare width, so a long name ("Resource Thresholds") never overflows its card. */
-.agent-dialog--stacked .agent-settings-tabs > .history-tabs__list {
-  display: flex; flex-wrap: nowrap; gap: var(--space-xs);
-  padding: 0; border: 0; border-radius: 0; background: transparent;
-}
-.agent-dialog--stacked .agent-settings-tabs .history-tabs__tab {
-  flex: 1 1 auto; min-width: max-content; padding-inline: var(--space-sm); min-height: 2.75rem; border: var(--rule-thin) solid var(--color-rule-strong); border-radius: var(--radius-md);
-  background: var(--color-surface-raised); color: var(--color-ink-2); box-shadow: var(--shadow-whisper);
-  transition: border-color var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out);
-}
-.agent-dialog--stacked .agent-settings-tabs .history-tabs__tab[aria-selected="true"] {
-  border-color: var(--color-accent); background: var(--color-info-surface); color: var(--color-accent-text); box-shadow: inset 0 0 0 1px var(--color-accent);
-}
-@media (hover: hover) and (pointer: fine) {
-  .agent-dialog--stacked .agent-settings-tabs .history-tabs__tab:not([aria-selected="true"]):hover { border-color: var(--color-accent); background: var(--color-surface-raised); color: var(--color-ink); }
-}
 .agent-dialog--stacked .agent-settings-form > .agent-settings-actions {
   position: sticky; inset-block-end: 0; z-index: 1;
   margin-block: auto 0; padding-block-end: var(--space-md); background: var(--color-surface-raised);
 }
 
-/* Step bar: one segment per step, then the current step's name and position. */
-.wizard-progress { display: grid; gap: var(--space-xs); }
-.wizard-progress__bars { display: grid; grid-template-columns: repeat(var(--wizard-steps, 2), minmax(0, 1fr)); gap: var(--space-2xs); margin: 0; padding: 0; list-style: none; }
-.wizard-progress__bars li { height: 0.35rem; border-radius: 999px; background: var(--color-rule); }
-.wizard-progress__bars li[data-state="done"] { background: var(--color-accent); }
-.wizard-progress__bars li[data-state="current"] { background: linear-gradient(90deg, var(--color-accent) 50%, var(--color-accent-line) 50%); }
-.wizard-progress__caption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-2xs) var(--space-sm); margin: 0; color: var(--color-muted); font-size: var(--text-xs); }
-.wizard-progress__caption strong { color: var(--color-ink); font-size: var(--text-sm); font-weight: 700; }
-@media (max-width: 29.999rem) { .wizard-progress__next { display: none; } }
 /* Chevron steps (>==>): the li paints the outline colour, ::before paints the fill 1px inside it, both clipped to the same arrow.
  * Each step tucks its notch into the previous point, leaving a thin gap along the diagonal; the first step has a flat left edge. */
 .agent-setup-steps.wizard-steps { gap: 0; }
@@ -4558,7 +4517,7 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
   .agent-roster-surface--inventory .agent-roster-table .server-cell strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .agent-roster-surface--inventory .roster-identity__meta { flex-wrap: nowrap; gap: var(--space-xs); }
   .agent-roster-surface--inventory .roster-identity__cause { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); line-height: 1.4; }
-  /* Each metric on one line: label, bar, value. Load has no bar, so its value keeps the third column. */
+  /* Each metric on one line: label, bar, value. */
   .agent-roster-surface--inventory .roster-resources { gap: 0.4rem; }
   .agent-roster-surface--inventory .roster-resource { grid-template-columns: 4.75rem minmax(0, 1fr) 4rem; align-items: center; column-gap: var(--space-sm); }
   .agent-roster-surface--inventory .roster-resource > div { display: contents; }
@@ -4566,7 +4525,6 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
   .agent-roster-surface--inventory .roster-resource > div > :last-child { grid-column: 3; grid-row: 1; justify-self: end; }
   .agent-roster-surface--inventory .roster-resource progress,
   .agent-roster-surface--inventory .roster-resource__empty { grid-column: 2; grid-row: 1; height: 0.45rem; }
-  .agent-roster-surface--inventory .roster-resource:nth-child(3) .numeric { padding-block: 0; }
   .agent-roster-surface--inventory .roster-resource-freshness { font-size: var(--text-xs); }
   .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks > tbody { gap: 0.3rem; }
   .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks tr { min-height: 1.75rem; }
@@ -4637,23 +4595,24 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 
 /* Agent Detail: layout switch (Ver 1 / Ver 2). The thumb slides between the two options. */
 .agent-page-intro__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm); }
-.layout-toggle { display: inline-flex; align-items: center; gap: var(--space-sm); color: var(--color-muted); font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.layout-toggle { display: inline-flex; align-items: center; gap: var(--space-xs); color: var(--color-muted); font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+/* Recessed pill track; thumb and track share the pill radius so the corners stay concentric. */
 .layout-toggle__track {
   position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 3px;
-  border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-paper-2);
+  border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-paper-3);
 }
 .layout-toggle__thumb {
   position: absolute; inset-block: 3px; inset-inline-start: 3px; width: calc(50% - 3px); border-radius: var(--radius-pill);
-  background: var(--color-accent);
+  background: var(--color-accent); box-shadow: var(--shadow-whisper);
   transition: transform 240ms var(--ease-out);
 }
 .layout-toggle__track[data-layout="v2"] .layout-toggle__thumb { transform: translateX(100%); }
 .layout-toggle__track button {
-  position: relative; min-height: 2.25rem; padding: 0 var(--space-lg); border: 0; border-radius: var(--radius-pill); background: transparent;
-  color: var(--color-ink-2); font: inherit; font-size: var(--text-sm); font-weight: 700; letter-spacing: 0; text-transform: none; white-space: nowrap; cursor: pointer;
+  position: relative; min-width: 4.5rem; min-height: 2rem; padding: 0 var(--space-md); border: 0; border-radius: var(--radius-pill); background: transparent;
+  color: var(--color-ink-2); font: inherit; font-size: var(--text-sm); font-weight: 600; letter-spacing: 0; text-transform: none; white-space: nowrap; cursor: pointer;
   transition: color var(--dur-short) var(--ease-out), transform var(--dur-micro) var(--ease-out);
 }
-.layout-toggle__track button:hover { color: var(--color-accent-text); }
+.layout-toggle__track button:hover { color: var(--color-ink); }
 .layout-toggle__track button[aria-pressed="true"] { color: var(--color-accent-ink); }
 .layout-toggle__track button:active { transform: scale(0.96); }
 .layout-toggle__track button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
@@ -4832,7 +4791,7 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 @container agent-health-checks (min-width: 53rem) {
   .agent-detail--v2 .agent-health-checks__panels { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
   .agent-detail--v2 .agent-health-checks__panels > .agent-alert-thresholds { grid-column: 1 / -1; }
-  .agent-detail--v2 .agent-database-health__body { grid-template-columns: minmax(0, 1fr); }
+  .agent-detail--v2 .agent-database-health__body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .agent-detail--v2 .agent-database-health__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* Ver 2, wide: all three panels in one row. Database Health narrows, so its raw button shows only the icon. */
@@ -4845,8 +4804,11 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
   .agent-detail--v2 .agent-health-checks__panels--thresholds .agent-database-health__raw-label {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
-  .agent-detail--v2 .agent-health-checks__panels--thresholds .agent-database-capacity { padding: var(--space-sm); }
   .agent-detail--v2 .agent-health-checks__panels--thresholds .agent-database-health__body { gap: var(--space-xs); padding: var(--space-sm); }
+  .agent-detail--v2 .agent-health-checks__panels--thresholds .agent-database-health__metrics { grid-template-columns: minmax(0, 1fr); }
+  /* Five equal cards: Current Connections takes one share of the height, the four metric rows take the other four. */
+  .agent-detail--v2 .agent-health-checks__panels--thresholds .agent-database-health__body { grid-template-rows: minmax(0, 1fr) minmax(0, 4fr); }
+  .agent-detail--v2 .agent-health-checks__panels--thresholds .agent-database-capacity { align-content: center; }
 }
 .agent-trends { min-width: 0; overflow: clip; border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-lg); background: var(--color-surface-raised); }
 .agent-trends__heading {
@@ -4916,16 +4878,23 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .agent-health-check__rows dd.agent-health-check__detail { font-family: var(--font-mono); font-weight: 500; }
 .agent-database-health--failing { border-color: var(--color-error-line); }
 .agent-database-health--failing > .agent-database-health__header { border-block-end: var(--rule-thin) solid var(--color-error-line); background: var(--color-error-surface); }
-.agent-database-last { margin: var(--space-md); padding: var(--space-md); border: var(--rule-thin) dashed var(--color-rule); border-radius: 0.75rem; background: var(--color-paper-2); }
+.agent-database-last { container-type: inline-size; margin: var(--space-md); padding: var(--space-md); border: var(--rule-thin) dashed var(--color-rule); border-radius: 0.75rem; background: var(--color-paper-2); }
 .agent-database-last > .agent-database-health__last-recorded { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-sm); margin: 0 0 var(--space-sm); padding: 0; }
 .agent-database-last__tag {
   display: inline-flex; align-items: center; min-height: 1.5rem; padding: 0 var(--space-xs); border: var(--rule-thin) solid var(--color-rule);
   border-radius: var(--radius-pill); background: var(--color-surface-raised); color: var(--color-muted); font-size: var(--text-xs); font-style: normal; font-weight: 700;
 }
-.agent-database-last__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: var(--space-xs); margin: 0; }
-.agent-database-last__grid > div { display: grid; gap: var(--space-3xs); padding: var(--space-sm); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-surface-raised); }
+/* Five tiles: Connections spans the spare cell so every row is full (2 → 3 → 5 columns as the card widens). */
+.agent-database-last__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xs); margin: 0; }
+.agent-database-last__grid > div { display: grid; grid-template-rows: auto 1fr; gap: var(--space-3xs); padding: var(--space-sm); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-surface-raised); }
+.agent-database-last__grid > div:first-child { grid-column: span 2; }
+@container (min-width: 28rem) { .agent-database-last__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (min-width: 48rem) {
+  .agent-database-last__grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .agent-database-last__grid > div:first-child { grid-column: auto; }
+}
 .agent-database-last__grid dt { color: var(--color-muted); font-size: var(--text-xs); }
-.agent-database-last__grid dd { margin: 0; color: var(--color-ink-2); font-size: var(--text-md); font-weight: 700; font-variant-numeric: tabular-nums; }
+.agent-database-last__grid dd { align-self: end; margin: 0; color: var(--color-ink-2); font-size: var(--text-md); font-weight: 700; font-variant-numeric: tabular-nums; }
 .agent-database-last__grid dd small { margin-inline-start: var(--space-2xs); color: var(--color-muted); font-size: var(--text-xs); font-weight: 500; }
 @media (max-width: 40rem) {
   .agent-health-checks__alert { margin: var(--space-sm) var(--space-sm) 0; padding: var(--space-md); }
@@ -4951,16 +4920,23 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
   box-sizing: content-box; flex: none; width: 1rem; height: 1rem; padding: 0.45rem; border: var(--rule-thin) solid var(--color-accent-line);
   border-radius: 0.55rem; background: var(--color-info-surface); color: var(--color-accent-text);
 }
-.agent-health-panel__identity h3 { margin: 0; font-size: var(--text-base); }
+.agent-health-panel__identity :is(h3, h4) { margin: 0; font-size: var(--text-base); }
 
 /* Service Checks: white cards inside the grey panel, one per row unless Ver 1 has room for three. */
-.agent-service-checks .agent-health-checks__grid { grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); padding: var(--space-sm); }
+.agent-service-checks .agent-health-checks__grid { flex: 1; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); padding: var(--space-sm); }
+/* Database Health fills its panel too: the metric tiles take the height left under Connection Capacity. */
+.agent-health-checks__panels > .agent-database-health { display: flex; flex-direction: column; }
+.agent-health-checks__panels > .agent-database-health > .agent-database-health__body { flex: 1; }
 .agent-service-checks .agent-health-check,
 :root[data-theme="dark"] .agent-service-checks .agent-health-check { background: var(--color-surface-raised); }
 .agent-service-checks .agent-health-check.agent-health-check--failing,
 :root[data-theme="dark"] .agent-service-checks .agent-health-check.agent-health-check--failing { background: var(--color-error-surface); }
 /* The card border carries its status in a bold 2px line, in the same hue as the status pill. */
 .agent-service-checks .agent-health-check { border-width: 2px; }
+.agent-service-checks .agent-health-check > .field__help { color: var(--color-ink-2); font-size: var(--text-sm); }
+.agent-service-checks .agent-health-check__rows > div { font-size: var(--text-sm); }
+.agent-service-checks .agent-health-check__rows dt { color: var(--color-ink-2); }
+.agent-service-checks .agent-health-check__rows dd { color: var(--color-ink); }
 .agent-service-checks .agent-health-check.agent-health-check--off { border-style: dashed; border-color: var(--color-neutral); }
 .agent-service-checks .agent-health-check.agent-health-check--healthy { border-color: var(--color-success-fill); }
 .agent-service-checks .agent-health-check.agent-health-check--warning { border-color: var(--color-warning-fill); }
@@ -5002,4 +4978,819 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .alert-threshold__flag > svg { flex: none; width: 0.8125rem; height: 0.8125rem; }
 @media (max-width: 40rem) {
   .agent-health-checks__panels { padding: var(--space-sm); }
+}
+
+/* Agent Detail: Security Checks. Server Integrity (four checks in a 2 × 2 grid) beside Access (SSH Logins), each under a verdict header. */
+.agent-security .agent-health-checks__panels,
+.agent-detail--v2 .agent-security .agent-health-checks__panels { grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
+@container agent-health-checks (min-width: 64rem) {
+  .agent-security .agent-health-checks__panels,
+  .agent-detail--v2 .agent-security .agent-health-checks__panels { grid-template-columns: minmax(0, 1.9fr) minmax(19rem, 1fr); }
+  /* Side by side, Access never sets the row height: Server Integrity does, and a long IP list scrolls inside its panel. */
+  .agent-security__group--access { contain: size; min-height: 30rem; }
+}
+.agent-security__group { min-width: 0; display: flex; flex-direction: column; gap: var(--space-sm); }
+.agent-security__group > .agent-security__ips { flex: 1; min-height: 0; background: var(--color-surface-raised); border-radius: var(--radius-md); }
+.agent-security__ips .agent-health-panel__identity h4 { font-size: var(--text-sm); font-weight: 700; }
+.agent-security__metric-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-sm); }
+.agent-security__metric { display: flex; align-items: baseline; gap: var(--space-xs); margin: 0; }
+.agent-security__metric strong { color: var(--color-ink); font-family: var(--font-mono); font-size: var(--text-xl); font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
+.agent-security__metric span { color: var(--color-ink-2); font-size: var(--text-sm); font-weight: 600; }
+.agent-security .agent-health-panel__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+/* Each check is its own panel, like SSH Logins. Never more than 2 columns, so four panels never leave one alone. */
+.agent-security__checks { flex: 1; min-width: 0; display: grid; grid-auto-rows: 1fr; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(16rem, calc((100% - var(--space-sm)) / 2))), 1fr)); gap: var(--space-sm); }
+/* Each check is one light card: icon, name, help and status on one line, then a big number, one detail line and a note. */
+.agent-security__check {
+  min-width: 0; display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-sm) var(--space-md);
+  border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-surface-raised);
+}
+.agent-security__check--warning { border-color: color-mix(in oklch, var(--color-warning) 45%, var(--color-rule)); }
+.agent-security__check--critical { border-color: color-mix(in oklch, var(--color-error) 45%, var(--color-rule)); }
+.agent-security__check-head { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.agent-security__check-head h4 { min-width: 0; margin: 0; color: var(--color-ink); font-size: var(--text-sm); font-weight: 700; overflow-wrap: anywhere; }
+.agent-security__check-head .agent-security__hint-toggle { margin-inline-start: 0; }
+.agent-security__check-head > .status { margin-inline-start: auto; }
+.agent-security__check-icon,
+.agent-security__ips .agent-health-panel__identity > svg {
+  box-sizing: border-box; flex: none; display: grid; place-items: center; width: 1.875rem; height: 1.875rem; padding: 0.4375rem;
+  border: var(--rule-thin) solid var(--color-accent-line); border-radius: var(--radius-sm); background: var(--color-info-surface); color: var(--color-accent-text);
+}
+.agent-security__check-icon svg { width: 1rem; height: 1rem; }
+.agent-security__metric--muted strong { color: var(--color-muted); }
+/* A reported value gets a bold underline; the "—" placeholder stays plain. */
+.agent-security__metric:not(.agent-security__metric--muted) strong { text-decoration: underline; text-decoration-thickness: 0.125em; text-underline-offset: 0.18em; }
+.agent-security__detail { margin: 0; color: var(--color-ink-2); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.agent-security__detail-bad { color: var(--color-warning); font-weight: 600; }
+.agent-security__help { margin: 0; color: var(--color-ink-2); font-size: var(--text-xs); line-height: 1.5; }
+/* The help toggle stays 28px to look light, but its touch area reaches 44px. */
+.agent-security__hint-toggle { position: relative; }
+.agent-security__hint-toggle::after { content: ""; position: absolute; inset: -0.75rem; }
+.agent-security__check-action { min-height: 2.25rem; padding-block: 0; font-size: var(--text-sm); }
+.agent-security__check-action svg { width: 1rem; height: 1rem; }
+.agent-security__reported { flex: none; align-self: end; }
+/* Scrolling frame for the Watched Files and Listening Ports tables; the sticky header stays put while a long list scrolls. */
+.agent-security__ports-wrap { max-height: min(60vh, 28rem); overflow: auto; overscroll-behavior: contain; border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); }
+/* Listening Ports reuses the files table; the address, not the first column, takes the spare width. */
+.agent-security__files.agent-security__ports td:first-child { width: auto; max-width: none; min-width: 0; }
+.agent-security__files.agent-security__ports :is(th, td):nth-child(2) { width: 100%; }
+/* Persistence help: compact toggle beside the card title; the modal lists the seven watched groups. */
+.agent-security__hint-toggle { flex: none; width: 1.75rem; height: 1.75rem; margin-inline-start: auto; border-radius: var(--radius-sm); color: var(--color-muted); }
+.agent-security__hint-toggle svg { width: 1rem; height: 1rem; }
+.agent-dialog--security-hint { width: min(42rem, calc(100% - (var(--space-md) * 2))); }
+.agent-security__hint-intro { margin: 0; color: var(--color-ink-2); text-wrap: pretty; }
+/* Watched Files: five columns plus folder headings need more room than the other security dialogs. */
+.agent-dialog--security-files { width: min(66rem, calc(100% - (var(--space-md) * 2))); }
+/* Toolbar: filter chips on the left, the total on the right. */
+.agent-security__files-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-sm); margin-block-end: var(--space-sm); }
+.agent-security__files-filters { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
+.agent-security__files-filter {
+  display: inline-flex; align-items: center; gap: var(--space-xs); min-height: 2rem; padding: 0 var(--space-sm);
+  border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-surface-raised);
+  color: var(--color-ink-2); font: 600 var(--text-xs) var(--font-body); cursor: pointer;
+}
+.agent-security__files-filter > span { color: var(--color-muted); font-family: var(--font-mono); font-weight: 500; }
+.agent-security__files-filter:hover { border-color: var(--color-rule-strong); }
+.agent-security__files-filter[aria-pressed="true"] { border-color: var(--color-accent); background: var(--color-info-surface); color: var(--color-accent-text); }
+.agent-security__files-filter[aria-pressed="true"] > span { color: var(--color-accent-text); }
+.agent-security__files-filter--changed { border-color: var(--color-error-line); color: var(--color-error); }
+.agent-security__files-filter--changed > span { color: var(--color-error); }
+.agent-security__files-filter:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.agent-security__files-total { margin: 0; color: var(--color-ink-2); font-size: var(--text-xs); font-weight: 600; }
+/* Compact rows: file name on top, its folder below in grey, so long paths never wrap mid-word. */
+.agent-security__files { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.agent-security__files th {
+  position: sticky; inset-block-start: 0; z-index: 1; padding: var(--space-xs) var(--space-sm); border-block-end: var(--rule-thin) solid var(--color-rule);
+  background: var(--color-paper-2); color: var(--color-muted); font-size: 0.6875rem; font-weight: 600; text-align: start; white-space: nowrap;
+}
+.agent-security__files td { padding: var(--space-2xs) var(--space-sm); border-block-end: var(--rule-thin) solid var(--color-rule); color: var(--color-ink-2); white-space: nowrap; vertical-align: middle; }
+.agent-security__files tr:last-child td { border-block-end: 0; }
+.agent-security__files :is(th, td):nth-child(n + 5) { text-align: end; }
+.agent-security__files td:first-child { width: 100%; max-width: 0; min-width: 12rem; }
+.agent-security__files code { font-family: var(--font-mono); }
+.agent-security__file-name { display: flex; align-items: center; gap: var(--space-2xs); min-width: 0; }
+.agent-security__file-name > code { overflow: hidden; color: var(--color-ink); font-weight: 600; text-overflow: ellipsis; }
+.agent-security__file-group { display: inline-block; padding: 0 var(--space-2xs); border-radius: var(--radius-sm); background: var(--color-paper-3); color: var(--color-ink-2); font-size: 0.6875rem; font-weight: 600; }
+.agent-security__file-group--public { background: var(--color-info-surface); color: var(--color-accent-text); }
+/* A changed file: soft red row, a chip per change on the file name, and the changed cells in bold red. */
+.agent-security__files tr.is-changed td { background: var(--color-error-surface); }
+.agent-security__file-change { flex: none; padding: 0 var(--space-2xs); border: var(--rule-thin) solid var(--color-error-line); border-radius: var(--radius-sm); background: var(--color-surface-raised); color: var(--color-error); font-size: 0.625rem; font-weight: 700; }
+.agent-security__files td.is-changed, .agent-security__files td.is-changed code { color: var(--color-error); font-weight: 700; }
+.agent-dialog--security-hint .agent-dialog__surface > .section-heading { align-items: center; }
+.agent-dialog__surface > .section-heading > .icon-button { flex: none; }
+.agent-security__notice { margin: var(--space-md) var(--space-md) 0; }
+.agent-security__alerts { align-items: start; }
+.agent-security__alert-list { display: grid; gap: var(--space-xs); margin: var(--space-sm) 0 0; padding: 0; list-style: none; }
+.agent-security__alert-list > li {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm);
+  padding: var(--space-sm); border: var(--rule-thin) solid var(--color-error-line); border-radius: var(--radius-md); background: var(--color-surface-raised);
+}
+.agent-security__alert-list > li > div { min-width: 0; flex: 1 1 18rem; }
+.agent-security__alert-list strong { color: var(--color-ink); font-size: var(--text-base); }
+.agent-security__alert-list > li > .button { flex: none; }
+/* Opened and Last Seen each stay whole: they sit side by side with a dot, and wrap as units rather than mid-date. */
+.agent-security__alert-times { display: flex; flex-wrap: wrap; column-gap: var(--space-xs); }
+.agent-security__alert-times > span { white-space: nowrap; }
+.agent-security__alert-times > span + span::before { content: "·"; margin-inline-end: var(--space-xs); }
+.agent-security__alert-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-xs); }
+/* The actions keep their own width and sit at the row's right edge; on a phone they drop below and share the full width. */
+.agent-security__alert-list > li > .agent-security__alert-actions { flex: none; margin-inline-start: auto; }
+/* Phones: the icon sits beside the title instead of owning a column, so each alert card uses the banner's full width,
+   padding is single rather than nested, and the two actions share one row. */
+@container agent-health-checks (max-width: 36rem) {
+  .agent-security__alerts { margin: var(--space-sm) var(--space-sm) 0; padding: var(--space-sm); gap: var(--space-sm) var(--space-xs); align-items: center; }
+  .agent-security__alerts > div { display: contents; }
+  .agent-security__alerts .agent-health-checks__alert-icon { width: 2rem; height: 2rem; }
+  .agent-security__alerts .agent-health-checks__alert-icon svg { width: 1rem; height: 1rem; }
+  .agent-security__alerts > div > strong { font-size: var(--text-base); }
+  .agent-security__alert-list { grid-column: 1 / -1; margin: 0; }
+  .agent-security__alert-list > li { gap: var(--space-xs); padding: var(--space-sm); }
+  .agent-security__alert-list > li > div { flex-basis: 100%; }
+  .agent-security__alert-list strong { font-size: var(--text-sm); }
+  .agent-security__alert-list p { font-size: var(--text-xs); }
+  .agent-security__alert-list > li > .agent-security__alert-actions { flex: 1 1 100%; flex-wrap: nowrap; }
+  .agent-security__alert-list .agent-security__alert-actions > .button { flex: 1 1 0; min-width: 0; min-height: var(--control-height); padding-inline: var(--space-xs); }
+  .agent-security__alert-times { flex-direction: column; }
+  .agent-security__alert-times > span + span::before { content: none; }
+}
+.agent-security__alert-actions .button { min-height: 2.5rem; padding-block: 0; font-size: var(--text-sm); }
+.agent-security__alert-actions .button svg { width: 1rem; height: 1rem; }
+/* Acknowledge reads as part of the red alert: red outline and text, filling with the alert tint on hover. */
+.agent-security__ack { border-color: var(--color-error-line); background: var(--color-surface-raised); color: var(--color-error); }
+.agent-security__ack:hover:not(:disabled) { border-color: var(--color-error); background: var(--color-error-surface); color: var(--color-error); }
+.agent-security__ack:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.agent-security__alert-ips { display: flex; flex-wrap: wrap; gap: var(--space-2xs); margin: var(--space-2xs) 0 0; }
+.agent-security__alert-ips code {
+  padding: 0 var(--space-2xs); border: var(--rule-thin) solid var(--color-error-line); border-radius: var(--radius-sm);
+  background: var(--color-surface-raised); color: var(--color-ink); font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 600;
+}
+/* Load states: loader, failed first load (error) and failed refresh (warning, older results stay visible). */
+.agent-security__state { padding: var(--space-md); }
+.agent-security__load-error { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-xs) var(--space-sm); }
+.agent-security__load-error > svg { flex: none; width: 1.25rem; height: 1.25rem; margin-block-start: 0.1rem; }
+.agent-security__load-error > div { flex: 1 1 16rem; min-width: 0; }
+.agent-security__load-error strong { display: block; color: var(--color-ink); font-size: var(--text-base); }
+.agent-security__load-error p { margin: var(--space-3xs) 0 0; color: var(--color-ink-2); }
+.agent-security__load-error > .button { flex: none; margin-inline-start: auto; }
+.agent-security__load-error > .button svg { width: 1rem; height: 1rem; }
+.agent-security__error-detail { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
+@media (max-width: 40rem) {
+  .agent-security__load-error > .button { margin-inline-start: 0; width: 100%; }
+}
+
+/* SSH Login IPs: grouped by decision; each row carries its own Mark Safe / Mark Unsafe / Remove actions. */
+.agent-security__ips-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); overflow-y: auto; overscroll-behavior: contain; }
+.agent-security__ips-body > * { flex-shrink: 0; }
+.agent-security__ip-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs); }
+.agent-security__ips-body > .field__help { margin: 0; }
+.agent-security__ip-block--safe { padding-block-start: var(--space-sm); border-block-start: var(--rule-thin) solid var(--color-rule); }
+.agent-security__ip-count {
+  min-width: 1.5rem; padding: 0 var(--space-2xs); border-radius: var(--radius-sm); background: var(--color-paper-2);
+  color: var(--color-ink-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; text-align: center;
+}
+/* Compact IP rows: one line each (status, IP, details, icon actions) so a long list stays scannable. */
+.agent-security__ip-list { display: grid; margin: 0; padding: 0; list-style: none; }
+/* Fixed column widths so the header (Status, IP Address, Details, Action) lines up with every row. */
+.agent-security__ip-columns,
+.agent-security__ip-list > li {
+  min-width: 0; display: grid; grid-template-columns: 3.75rem 7.75rem minmax(0, 1fr) 5.5rem; align-items: center; gap: var(--space-xs);
+}
+.agent-security__ip-list > li { min-height: 2.25rem; padding-block: var(--space-2xs); }
+.agent-security__ip-columns { padding-block-end: var(--space-2xs); border-block-end: var(--rule-thin) solid var(--color-rule); }
+.agent-security__ip-columns > span { color: var(--color-muted); font-size: 0.6875rem; font-weight: 600; }
+.agent-security__ip-columns > span:nth-child(4) { text-align: end; }
+.agent-security__ip-list code { overflow: hidden; text-overflow: ellipsis; }
+.agent-security__ip-list > li + li { border-block-start: var(--rule-thin) solid var(--color-rule); }
+.agent-security__ip-list code { font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 600; color: var(--color-ink); white-space: nowrap; }
+/* A small soft badge, so the status reads without shouting over the IP. */
+.agent-security__ip-status { justify-self: start; min-height: 0; gap: 0.1875rem; padding: 0.0625rem 0.3125rem; border-radius: var(--radius-sm); font-size: 0.6875rem; line-height: 1.3; box-shadow: none; }
+.agent-security__ip-status svg { width: 0.625rem; height: 0.625rem; }
+.agent-security__ip-status.status--critical { border-color: var(--color-error-line); background: var(--color-error-surface); color: var(--color-error); }
+.agent-security__ip-status.status--warning { border-color: var(--color-warning-line); background: var(--color-warning-surface); color: var(--color-warning); }
+.agent-security__ip-status.status--healthy { border-color: var(--color-success-line); background: var(--color-success-surface); color: var(--color-success); }
+.agent-security__ip-meta { min-width: 0; overflow: hidden; color: var(--color-muted); font-size: var(--text-xs); white-space: nowrap; text-overflow: ellipsis; }
+.agent-security__ip-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-3xs); }
+.agent-security__ip-action {
+  position: relative; display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; padding: 0;
+  border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-sm); background: var(--color-surface-raised); color: var(--color-ink-2); cursor: pointer;
+}
+.agent-security__ip-action::after { content: ""; position: absolute; inset: -0.25rem; }
+.agent-security__ip-action svg { width: 0.875rem; height: 0.875rem; }
+.agent-security__ip-action--safe { border-color: var(--color-success-line); background: var(--color-success-surface); color: var(--color-success); }
+.agent-security__ip-action--unsafe { color: var(--color-error); }
+.agent-security__ip-action:hover:not(:disabled) { border-color: var(--color-rule-strong); background: var(--color-paper-2); }
+.agent-security__ip-action--safe:hover:not(:disabled) { border-color: var(--color-success); background: var(--color-success-surface); }
+.agent-security__ip-action:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.agent-security__ip-action:disabled { opacity: 0.5; cursor: not-allowed; }
+/* Remove sits a little apart from the safe/unsafe marks, quiet until hovered, then red because it deletes. */
+.agent-security__ip-action--remove { margin-inline-start: var(--space-2xs); color: var(--color-muted); }
+@media (hover: hover) and (pointer: fine) {
+  .agent-security__ip-action--remove:hover:not(:disabled) { border-color: var(--color-error-line); background: var(--color-error-surface); color: var(--color-error); }
+}
+.agent-security__ip-add svg { width: 1rem; height: 1rem; }
+.agent-security__ip-list > li[aria-busy="true"] { opacity: 0.6; transition: opacity 150ms ease; }
+.agent-security__ip-block { display: grid; gap: var(--space-2xs); }
+.agent-security__ip-heading { display: flex; align-items: center; gap: var(--space-xs); margin: 0; color: var(--color-ink); font-size: var(--text-sm); font-weight: 700; }
+.agent-security__ip-caution {
+  display: flex; align-items: flex-start; gap: var(--space-xs); margin: 0; padding: var(--space-2xs) var(--space-xs);
+  border: var(--rule-thin) solid var(--color-warning); border-radius: var(--radius-md); background: var(--color-warning-surface);
+  color: var(--color-ink-2); font-size: var(--text-xs);
+}
+.agent-security__ip-caution > svg { flex: none; width: 1rem; height: 1rem; margin-block-start: 0.1rem; color: var(--color-warning); }
+.agent-security__ip-empty {
+  display: flex; justify-content: center; padding: var(--space-md); text-align: center;
+  border: var(--rule-thin) dashed var(--color-rule-strong); border-radius: var(--radius-md);
+}
+.agent-security__ip-empty strong { display: block; color: var(--color-ink); font-size: var(--text-sm); }
+.agent-security__ip-empty p { margin: var(--space-3xs) 0 0; color: var(--color-muted); font-size: var(--text-xs); }
+.agent-security__ip-add { min-height: 1.875rem; padding-block: 0; padding-inline: var(--space-sm); font-size: var(--text-xs); }
+
+/* Acknowledge dialog: what the login IPs are. */
+.agent-security__decision { display: grid; gap: var(--space-2xs); margin: 0; padding: 0; border: 0; min-width: 0; }
+.agent-security__decision legend { margin-block-end: var(--space-xs); color: var(--color-ink); font-weight: 700; }
+.agent-security__decision legend code { font-family: var(--font-mono); font-weight: 600; overflow-wrap: anywhere; }
+.agent-security__trust { display: flex; align-items: flex-start; gap: var(--space-sm); min-height: var(--control-height); padding-block: var(--space-2xs); cursor: pointer; }
+.agent-security__trust input { flex: none; width: 1.25rem; height: 1.25rem; margin-block-start: 0.15rem; }
+.agent-security__trust small { display: block; }
+
+/* History Records: a long list scrolls inside its own box, and the column header stays pinned at the top. */
+.history-tabs .table-wrap,
+.history-tabs .mobile-delivery-list { max-height: min(36rem, 70vh); overflow: auto; }
+.history-tabs .table-wrap thead th { position: sticky; inset-block-start: 0; z-index: 1; background: var(--color-paper-2); }
+
+/* History Records as incident threads: one expandable row per incident, its Telegram messages as steps inside. */
+.incident-threads__heading { flex-wrap: wrap; }
+.incident-threads__heading > div:first-child { flex: 1 1 18rem; }
+.section-heading > .incident-threads__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); min-width: 0; }
+.incident-threads__filter { display: inline-flex; gap: 2px; padding: 3px; border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-paper-3); }
+.incident-threads__filter button {
+  min-height: 2.5rem; display: inline-flex; align-items: center; gap: var(--space-xs); padding: 0 var(--space-sm);
+  border: 0; border-radius: 0.45rem; background: transparent; color: var(--color-muted); font: inherit; font-size: var(--text-sm); font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out);
+}
+.incident-threads__filter button[aria-pressed="true"] { background: var(--color-surface-raised); color: var(--color-ink); font-weight: 600; box-shadow: var(--shadow-whisper); }
+.incident-threads__filter .numeric { min-width: 1.4rem; padding: 0 var(--space-2xs); border-radius: var(--radius-sm); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-xs); text-align: center; }
+.incident-threads__filter button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.incident-threads__empty { margin: 0; padding: var(--space-lg); }
+/* Clear Pending sits beside the filter: same height and corner, lighter weight, so the filter stays the main control.
+ * It turns red only on hover, because it cancels messages. */
+.incident-threads__actions .pending-clear__button {
+  min-height: calc(2.5rem + 8px); gap: var(--space-xs); padding: 0 var(--space-sm); border-color: var(--color-rule-strong); border-radius: var(--radius-md);
+  color: var(--color-ink-2); font-size: var(--text-sm); font-weight: 600; box-shadow: none;
+}
+.incident-threads__actions .pending-clear__button svg { width: 1rem; height: 1rem; color: var(--color-muted); }
+@media (hover: hover) and (pointer: fine) {
+  .incident-threads__actions .pending-clear__button:hover { border-color: var(--color-error-line); background: var(--color-error-surface); color: var(--color-error); }
+  .incident-threads__actions .pending-clear__button:hover svg { color: var(--color-error); }
+}
+.pending-clear__status { margin: 0; color: var(--color-success); font-size: var(--text-sm); font-weight: 600; }
+/* Two-step confirm dialogs (Clear Pending, Remove IP): one question with the target in bold, then what happens; step 2 is one warning. */
+.confirm-step__message { display: grid; gap: var(--space-sm); }
+.confirm-step__lead { margin: 0; color: var(--color-ink); font-size: var(--text-base); line-height: 1.5; text-wrap: pretty; }
+.confirm-step__lead strong, .confirm-step__warning strong { color: var(--color-ink); font-weight: 700; overflow-wrap: anywhere; }
+.confirm-step__points { display: grid; gap: var(--space-xs); margin: 0; padding: var(--space-sm) var(--space-md); list-style: none;
+  border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-paper-2); }
+.confirm-step__points li { display: flex; align-items: flex-start; gap: var(--space-xs); color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.5; }
+.confirm-step__points svg { flex: none; width: 1rem; height: 1rem; margin-block-start: 0.2rem; color: var(--color-muted); }
+.confirm-step__warning { display: flex; align-items: flex-start; gap: var(--space-sm); padding: var(--space-sm) var(--space-md);
+  border: var(--rule-thin) solid var(--color-error-line); border-radius: var(--radius-md); background: var(--color-error-surface); }
+.confirm-step__warning > svg { flex: none; width: 1.125rem; height: 1.125rem; margin-block-start: 0.15rem; color: var(--color-error); }
+.confirm-step__warning p { margin: 0; color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.5; }
+.confirm-step__warning p > strong:first-child { color: var(--color-error); }
+/* History Records: a fixed-height-range box under the header; the list scrolls inside it and each day title stays in view. */
+.incident-threads__scroll {
+  min-height: 18rem; max-height: min(40rem, 70vh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  border-block-start: var(--rule-thin) solid var(--color-rule);
+}
+.incident-threads__scroll:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.incident-threads__scroll:has(> .incident-threads__empty:only-child) { display: grid; place-items: center; text-align: center; }
+.incident-threads__scroll .incident-threads__day-title { position: sticky; inset-block-start: 0; z-index: 1; background: var(--color-surface-raised); }
+@media (max-width: 39.999rem) { .incident-threads__scroll { min-height: 14rem; max-height: min(32rem, 65vh); } }
+.incident-threads__day + .incident-threads__day { border-block-start: var(--rule-thin) solid var(--color-rule); }
+.incident-threads__day-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs); margin: 0; padding: var(--space-md) var(--space-lg) var(--space-xs); color: var(--color-ink); font-size: var(--text-sm); font-weight: 700; }
+.incident-threads__day-title .numeric { color: var(--color-muted); font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 400; }
+.incident-threads__list { list-style: none; margin: 0; padding: 0; }
+.incident-thread { border-block-start: var(--rule-thin) solid var(--color-rule); }
+.incident-thread__row {
+  width: 100%; min-height: 3.75rem; display: grid; grid-template-columns: 1.25rem auto minmax(0, 1fr) minmax(0, 14rem) minmax(0, 7.5rem);
+  align-items: center; gap: var(--space-xs) var(--space-sm); padding: var(--space-xs) var(--space-lg);
+  border: 0; background: transparent; color: var(--color-ink-2); font: inherit; text-align: start; cursor: pointer;
+  transition: background-color var(--dur-short) var(--ease-out);
+}
+.incident-thread__row:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.incident-thread__row--failed { background: color-mix(in srgb, var(--color-error-surface) 55%, transparent); }
+@media (hover: hover) and (pointer: fine) { .incident-thread__row:hover { background: var(--color-paper-2); } }
+.incident-thread__chevron { width: 1rem; height: 1rem; color: var(--color-muted); transition: transform var(--dur-short) var(--ease-out); }
+.incident-thread__row[aria-expanded="true"] .incident-thread__chevron { transform: rotate(90deg); }
+.incident-thread__title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3xs) var(--space-xs); min-width: 0; }
+.incident-thread__title strong { color: var(--color-ink); font-size: var(--text-base); font-weight: 600; }
+.incident-thread__cause { color: var(--color-ink-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.incident-thread__delivery { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs); min-width: 0; }
+.incident-thread__time { color: var(--color-ink); font-family: var(--font-mono); font-size: var(--text-sm); text-align: end; white-space: nowrap; }
+.incident-thread__muted { color: var(--color-muted); font-size: var(--text-sm); }
+.incident-thread__body { padding: var(--space-2xs) var(--space-lg) var(--space-lg) calc(var(--space-lg) + 1.25rem + var(--space-sm)); }
+.incident-thread--attention > .incident-thread__body { background: color-mix(in srgb, var(--color-error-surface) 40%, transparent); }
+.thread-steps { list-style: none; margin: 0; padding: 0; }
+.thread-step { display: grid; grid-template-columns: minmax(0, 9rem) 1rem minmax(0, 1fr); column-gap: var(--space-sm); }
+.thread-step__time { padding-block-start: 0.1rem; color: var(--color-ink-2); font-family: var(--font-mono); font-size: var(--text-xs); text-align: end; }
+.thread-step__dot { position: relative; display: flex; justify-content: center; }
+.thread-step__dot::before { content: ""; width: 0.625rem; height: 0.625rem; margin-block-start: 0.3rem; border: 2px solid var(--color-neutral); border-radius: 50%; background: var(--color-surface-raised); box-sizing: border-box; z-index: 1; }
+.thread-step__date { display: block; color: var(--color-muted); white-space: nowrap; }
+/* Connector: a line from each marker down to the next, ending in a chevron so the record reads top to bottom. */
+.thread-step:not(:last-child) .thread-step__dot::after { content: ""; position: absolute; inset-block: 1.05rem 0.3rem; width: 2px; border-radius: 1px; background: var(--color-rule-strong); }
+.thread-step__arrow { position: absolute; inset-block-end: 0.2rem; width: 0.45rem; height: 0.45rem; border-inline-end: 2px solid var(--color-rule-strong); border-block-end: 2px solid var(--color-rule-strong); box-sizing: border-box; transform: rotate(45deg); }
+.thread-step:last-child .thread-step__arrow { display: none; }
+.thread-step--opened .thread-step__dot::before { border-color: var(--color-warning-fill); background: var(--color-warning-fill); }
+.thread-step--failed .thread-step__dot::before { border-color: var(--color-error-solid); }
+.thread-step--pending .thread-step__dot::before { border-color: var(--color-warning-fill); }
+.thread-step--sent .thread-step__dot::before, .thread-step--resolved .thread-step__dot::before { border-color: var(--color-success-fill); background: var(--color-success-fill); }
+.thread-step--open .thread-step__dot::before { border-style: dashed; border-color: var(--color-warning-fill); }
+.thread-step__content { min-width: 0; padding-block-end: var(--space-md); color: var(--color-ink-2); font-size: var(--text-sm); }
+.thread-step__content strong { color: var(--color-ink); }
+.thread-step__content p { margin: var(--space-3xs) 0 0; overflow-wrap: anywhere; }
+.thread-step__line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); }
+.thread-step__error { color: var(--color-error); font-family: var(--font-mono); font-size: var(--text-xs); }
+.thread-step__note { color: var(--color-muted); font-size: var(--text-xs); }
+.incident-thread__actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); padding-inline-start: calc(9rem + 1rem + 2 * var(--space-sm)); }
+
+/* Narrow widths: title on its own line, then delivery chips and time; steps drop the time column. */
+@media (max-width: 47.999rem) {
+  .incident-thread__row { grid-template-columns: 1.25rem auto minmax(0, 1fr); padding-inline: var(--space-md); }
+  .incident-thread__delivery { grid-column: 3; }
+  .incident-thread__time { grid-column: 3; text-align: start; }
+  .incident-thread__body { padding-inline: var(--space-md); }
+  .incident-threads__day-title { padding-inline: var(--space-md); }
+  .thread-step { grid-template-columns: 1rem minmax(0, 1fr); }
+  .thread-step__time { grid-column: 2; grid-row: 1; text-align: start; }
+  .thread-step__date { display: inline; }
+  .thread-step__dot { grid-column: 1; grid-row: 1 / span 2; }
+  .thread-step__content { grid-column: 2; }
+  .incident-thread__actions { padding-inline-start: 0; }
+}
+
+/* Security Checks dialogs: compact spacing. Tighter frame and header, smaller title, denser rows; the close button keeps its 44px target. */
+.agent-dialog--compact .form-surface { padding: var(--space-md); }
+.agent-dialog--compact .form-surface > .section-heading { margin: calc(var(--space-md) * -1) calc(var(--space-md) * -1) var(--space-md); padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md); gap: var(--space-sm); }
+.agent-dialog--compact .form-surface > .section-heading h2 { font-size: var(--text-md); }
+.agent-dialog--compact .form-surface > .section-heading p { margin-block-start: var(--space-3xs); font-size: var(--text-sm); }
+.agent-dialog--compact .agent-security__files-toolbar { margin-block-end: var(--space-xs); }
+.agent-dialog--compact .agent-security__files th { padding-block: var(--space-2xs); }
+.agent-dialog--compact .agent-security__files td { padding-block: var(--space-3xs); }
+.agent-dialog--compact .agent-security__hint-intro { font-size: var(--text-sm); }
+.agent-dialog--compact .agent-security__ports td { padding-block: var(--space-2xs); }
+/* Compact dialogs read one step larger: table text sm, small labels xs. */
+.agent-dialog--compact .agent-security__files { font-size: var(--text-sm); }
+.agent-dialog--compact .agent-security__files th,
+.agent-dialog--compact :is(.agent-security__file-group, .agent-security__file-change) { font-size: var(--text-xs); }
+.agent-dialog--compact :is(.agent-security__files-filter, .agent-security__files-total) { font-size: var(--text-sm); }
+
+/* ---------- Security check toggles ---------- */
+
+/* One row shared by the Register steps (ol > li) and the Manage tabs (buttons): same names, size and colours.
+ * Register: done steps are tinted with a tick, the current one solid with its number. Manage: names only, selected solid. */
+.step-tabs { display: grid; grid-template-columns: repeat(var(--wizard-steps, 4), minmax(0, 1fr)); gap: var(--space-2xs); margin: 0; padding: 0; list-style: none; }
+.step-tabs__item {
+  box-sizing: border-box; min-width: 0; min-height: 2.375rem; display: flex; align-items: center; justify-content: center; gap: var(--space-2xs);
+  padding: 0 var(--space-xs); border: var(--rule-thin) solid var(--color-accent-line); border-radius: var(--radius-sm);
+  background: var(--color-info-surface); color: var(--color-accent-text); font: inherit; font-size: var(--text-sm); font-weight: 700; white-space: nowrap;
+}
+.step-tabs__item > svg { flex: none; width: 1rem; height: 1rem; }
+/* Register steps carry a tick or number and an icon, so they pack a little tighter to keep the name on one line. */
+li.step-tabs__item { gap: 0.1875rem; padding-inline: 0.375rem; }
+.step-tabs__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.step-tabs__number {
+  box-sizing: border-box; flex: none; display: grid; place-items: center; width: 1.125rem; height: 1.125rem; border: var(--rule-thin) solid var(--color-accent-line);
+  border-radius: 999px; background: var(--color-surface-raised); color: var(--color-accent-text); font-size: 0.6875rem; font-weight: 800; line-height: 1;
+}
+.step-tabs__item:is([data-state="current"], [aria-selected="true"]) { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-accent-ink); }
+.step-tabs__item[data-state="current"] .step-tabs__number { border-color: var(--color-accent-ink); background: var(--color-accent-ink); color: var(--color-accent); }
+.step-tabs__item[data-state="upcoming"] { border-color: var(--color-rule-strong); background: var(--color-surface-raised); color: var(--color-muted); }
+.step-tabs__item[data-state="upcoming"] .step-tabs__number { border-color: var(--color-rule-strong); color: var(--color-muted); }
+button.step-tabs__item { cursor: pointer; transition: border-color var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out); }
+button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { button.step-tabs__item:not([aria-selected="true"]):hover { border-color: var(--color-accent); } }
+@media (pointer: coarse) { button.step-tabs__item { min-height: 44px; } }
+/* Phones: four names do not fit one row, so the row becomes 2 x 2. */
+@media (max-width: 29.999rem) { .step-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Register sub-line, below the title band instead of inside it. */
+.agent-dialog__intro { flex: none; margin: 0 0 var(--space-sm); color: var(--color-ink-2); font-size: var(--text-sm); }
+
+/* Health Checks and Security Checks: the same titled box that opens and closes; options two per row. */
+.check-groups { display: grid; gap: var(--space-sm); min-width: 0; }
+.check-group { min-width: 0; border: var(--rule-thin) solid var(--color-rule-strong); border-radius: var(--radius-md); background: var(--color-surface-raised); }
+.check-group__heading { margin: 0; font-size: var(--text-base); }
+.check-group__toggle {
+  width: 100%; min-height: 2.875rem; display: flex; align-items: center; gap: var(--space-xs); padding: 0 var(--space-sm);
+  border: 0; border-radius: var(--radius-md); background: transparent; color: var(--color-ink); font: inherit; font-weight: 700; text-align: start; cursor: pointer;
+}
+.check-group__toggle > span { flex: 1; min-width: 0; }
+.check-group__toggle > svg { flex: none; width: 1rem; height: 1rem; color: var(--color-muted); }
+.check-group__toggle:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.check-group__chevron { transition: transform var(--dur-short) var(--ease-out); }
+.check-group__toggle[aria-expanded="true"] .check-group__chevron { transform: rotate(180deg); }
+.check-group__body { display: grid; gap: var(--space-sm); min-width: 0; padding: 0 var(--space-sm) var(--space-sm); }
+.check-group__body[hidden] { display: none; }
+.check-group .form-section { margin: 0; padding: 0; border: 0; }
+.check-group legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.agent-dialog--stacked .check-group .script-check-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xs); }
+:is(.agent-settings-panels, .agent-settings-form--wizard) .check-group .script-check-option { padding: var(--space-sm); }
+.check-group .field__help { margin: var(--space-xs) 0 0; }
+@media (max-width: 29.999rem) { .agent-dialog--stacked .check-group .script-check-options { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .check-group__chevron, button.step-tabs__item { transition: none; } }
+
+/* A security check that is off: dashed border, solid grey pill, dimmed numbers, and an off bar with Turn On.
+ * Monitored cards stay plain white, so the two states read apart at a glance. */
+.status--off { border: var(--rule-thin) solid var(--color-muted); background: var(--color-muted); color: var(--color-surface-raised); }
+.agent-security__check--off, .agent-security__group--off .agent-security__ips {
+  border: 2px dashed var(--color-neutral);
+  background: var(--color-surface-raised);
+}
+/* A monitored check gets a solid 2px border; an off check a 2px dashed neutral one, the same as Health Checks. */
+.agent-security__check:not(.agent-security__check--off),
+.agent-security__group:not(.agent-security__group--off) > .agent-security__ips { border-width: 2px; border-style: solid; }
+.agent-security__check:not(.agent-security__check--off, .agent-security__check--warning, .agent-security__check--critical),
+.agent-security__group:not(.agent-security__group--off) > .agent-security__ips { border-color: color-mix(in oklch, var(--color-rule-strong) 45%, var(--color-rule)); }
+/* Passing checks get the same green border as passing Health Checks; an alerting SSH panel takes its alert colour like the cards. */
+.agent-security__check--healthy:not(.agent-security__check--off),
+.agent-security__group.agent-security__group--healthy > .agent-security__ips { border-color: var(--color-success-fill); }
+.agent-security__group.agent-security__group--warning > .agent-security__ips { border-color: color-mix(in oklch, var(--color-warning) 45%, var(--color-rule)); }
+.agent-security__group.agent-security__group--critical > .agent-security__ips { border-color: color-mix(in oklch, var(--color-error) 45%, var(--color-rule)); }
+.agent-security__check--off h4 { color: var(--color-ink-2); }
+.agent-security__check--off .agent-security__check-icon { border-color: var(--color-rule); background: var(--color-paper-3); color: var(--color-muted); }
+.agent-security__check--off .agent-security__metric strong,
+.agent-security__check--off .agent-security__metric span { color: var(--color-muted); }
+.agent-security__check--off .agent-security__metric strong { text-decoration-color: var(--color-rule-strong); }
+.agent-security__off-bar {
+  display: flex; align-items: center; gap: var(--space-xs); margin-block-start: auto; padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm);
+  border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-surface-raised);
+}
+.agent-security__off-bar > svg { flex: none; width: 1rem; height: 1rem; color: var(--color-muted); }
+.agent-security__off-bar p { flex: 1; min-width: 0; margin: 0; color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.4; }
+.agent-security__off-bar .agent-security__turn-on-button {
+  flex: none; min-height: 1.75rem; padding: 0 var(--space-xs); gap: 0.2rem; border-radius: var(--radius-sm);
+  border: 2px solid var(--color-accent); color: var(--color-accent-text); font-size: var(--text-xs); font-weight: 700;
+}
+@media (hover: hover) and (pointer: fine) { .agent-security__off-bar .agent-security__turn-on-button:hover { background: var(--color-info-surface); } }
+.agent-security__off-bar .agent-security__turn-on-button svg { width: 0.75rem; height: 0.75rem; }
+.agent-security__ips > .agent-security__off-bar { margin: var(--space-sm) var(--space-md) 0; }
+@media (pointer: coarse) { .agent-security__off-bar .agent-security__turn-on-button { min-height: 44px; } }
+.agent-security__turn-on {
+  position: relative; padding: 0; border: 0; background: none; color: var(--color-accent-text); font: inherit; font-weight: 700;
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+}
+/* A larger tap area without moving the text. */
+.agent-security__turn-on::after { content: ""; position: absolute; inset: -0.6rem -0.4rem; }
+.agent-security__turn-on:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 2px; }
+
+/* Help dialogs: one intro line, groups of rows (icon, name, paths as separate chips), one closing note. */
+.agent-security__hint { display: grid; gap: var(--space-sm); }
+.agent-security__hint-columns { display: grid; gap: var(--space-sm); align-items: start; min-width: 0; }
+.agent-security__hint-column { display: grid; gap: var(--space-sm); align-content: start; min-width: 0; }
+.agent-security__hint-group { min-width: 0; padding: var(--space-3xs) var(--space-md); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-surface-raised); }
+.agent-security__hint-group h3 { margin: var(--space-xs) 0 0; color: var(--color-muted); font-size: var(--text-xs); font-weight: 700; }
+.agent-security__hint-group ul { margin: 0; padding: 0; list-style: none; }
+.agent-security__hint-group li { display: grid; grid-template-columns: 1rem minmax(0, 8.25rem) minmax(0, 1fr); column-gap: var(--space-xs); align-items: start; padding: var(--space-xs) 0; }
+.agent-security__hint-group li + li { border-block-start: var(--rule-thin) solid var(--color-rule); }
+.agent-security__hint-group li > svg { width: 1rem; height: 1rem; margin-block-start: 0.15rem; color: var(--color-accent-text); }
+.agent-security__hint-group li > strong { color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; line-height: 1.45; }
+.agent-security__hint-text { display: grid; gap: var(--space-2xs); min-width: 0; }
+.agent-security__hint-text p { margin: 0; color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.5; }
+.agent-security__hint-paths { display: flex; flex-wrap: wrap; gap: var(--space-2xs) 0.375rem; min-width: 0; }
+.agent-security__hint code {
+  min-width: 0; padding: 0.0625rem 0.375rem; border-radius: var(--radius-sm); background: var(--color-paper-3); color: var(--color-ink);
+  font-family: var(--font-mono); font-size: 0.8125rem; line-height: 1.6; overflow-wrap: anywhere;
+}
+.agent-security__hint-note, .agent-security__off-note {
+  display: flex; align-items: flex-start; gap: var(--space-xs); margin: 0; padding: var(--space-xs) var(--space-md);
+  border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-sm);
+}
+.agent-security__off-note { border: 1.5px dashed var(--color-rule-strong); }
+.agent-security__hint-note > svg, .agent-security__off-note > svg { flex: none; width: 1rem; height: 1rem; margin-block-start: 0.2rem; color: var(--color-muted); }
+.agent-security__hint-note p, .agent-security__off-note p { flex: 1; min-width: 0; margin: 0; line-height: 1.5; }
+.agent-security__hint-note strong, .agent-security__off-note strong { color: var(--color-ink); }
+.agent-security__off-note .agent-security__turn-on { flex: none; margin-block-start: 0.1rem; }
+/* Watched For Changes has two columns of groups once each column can hold the longest path on one line. */
+@media (min-width: 68rem) {
+  .agent-dialog--security-hint-wide { width: min(64rem, calc(100% - (var(--space-md) * 2))); }
+  .agent-dialog--security-hint-wide .agent-security__hint-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Phones: the paths move under the name, so long paths keep their width. */
+@media (max-width: 29.999rem) {
+  .agent-security__hint-group { padding-inline: var(--space-sm); }
+  .agent-security__hint-group li { grid-template-columns: 1rem minmax(0, 1fr); row-gap: var(--space-2xs); }
+  .agent-security__hint-text { grid-column: 2; }
+}
+
+/* ---------- Watched Files list: folder groups, changes pinned on top, search ---------- */
+.watched-files__toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-sm); margin-block-end: var(--space-sm); }
+.watched-files__filters { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-paper-3); }
+.watched-files__filters button {
+  min-height: 2.25rem; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2xs); padding: 0 var(--space-sm);
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--color-ink-2); font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer;
+}
+.watched-files__filters button .numeric { min-width: 1.4rem; padding: 0 0.3rem; border-radius: var(--radius-sm); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-xs); font-weight: 700; text-align: center; }
+.watched-files__filters button[aria-pressed="true"] { background: var(--color-surface-raised); color: var(--color-ink); font-weight: 700; box-shadow: var(--shadow-whisper); }
+.watched-files__filters button[aria-pressed="true"] .numeric { background: var(--color-info-surface); color: var(--color-accent-text); }
+.watched-files__filters .watched-files__filter--changed, .watched-files__filters .watched-files__filter--changed .numeric { color: var(--color-error); }
+.watched-files__filters button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) { .watched-files__filters button:not([aria-pressed="true"]):hover { color: var(--color-ink); } }
+@media (pointer: coarse) { .watched-files__filters button { min-height: 44px; } }
+.watched-files__search { position: relative; display: block; width: min(17rem, 100%); }
+.watched-files__search > svg { position: absolute; inset-inline-start: 0.7rem; top: 50%; width: 1rem; height: 1rem; transform: translateY(-50%); color: var(--color-muted); pointer-events: none; }
+.watched-files__search input {
+  width: 100%; min-height: 2.5rem; box-sizing: border-box; padding: 0 var(--space-sm) 0 2.1rem; border: var(--rule-thin) solid var(--color-rule-strong);
+  border-radius: var(--radius-md); background: var(--color-surface-raised); color: var(--color-ink); font: inherit; font-size: var(--text-sm);
+}
+.watched-files__search input:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+/* One box keeps its size while filters and search shrink the list, so the dialog never jumps. */
+.watched-files__scroll {
+  height: min(36rem, 62vh); min-height: 14rem; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-surface-raised);
+}
+.watched-files__empty { display: grid; place-items: center; height: 100%; box-sizing: border-box; margin: 0; padding: var(--space-lg); color: var(--color-ink-2); text-align: center; }
+.watched-files__table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.watched-files__table thead th {
+  position: sticky; inset-block-start: 0; z-index: 2; padding: var(--space-xs) var(--space-sm); border-block-end: var(--rule-thin) solid var(--color-rule);
+  background: var(--color-surface-raised); color: var(--color-muted); font-size: var(--text-xs); font-weight: 600; text-align: start; white-space: nowrap;
+}
+.watched-files__table :is(th, td):nth-child(n + 4) { text-align: end; }
+.watched-files__table td { padding: var(--space-xs) var(--space-sm); border-block-start: var(--rule-thin) solid var(--color-rule); color: var(--color-ink-2); white-space: nowrap; vertical-align: middle; }
+.watched-files__table code { font-family: var(--font-mono); }
+.watched-files__group-head th {
+  padding: var(--space-xs) var(--space-sm); border-block-start: var(--rule-thin) solid var(--color-rule); background: var(--color-paper-2);
+  color: var(--color-ink-2); font-size: var(--text-xs); font-weight: 600; text-align: start; white-space: normal;
+}
+.watched-files__group-head th > * { vertical-align: middle; }
+.watched-files__group-head svg { width: 0.875rem; height: 0.875rem; margin-inline-end: var(--space-xs); color: var(--color-muted); }
+.watched-files__group-head code { color: var(--color-ink-2); font-weight: 500; overflow-wrap: anywhere; }
+.watched-files__count { display: inline-block; min-width: 1.25rem; margin-inline-start: var(--space-xs); padding: 0 0.35rem; border-radius: 999px; background: var(--color-paper-3); color: var(--color-ink-2); font-weight: 700; text-align: center; }
+.watched-files__group--changed .watched-files__group-head th { background: var(--color-error-surface); color: var(--color-error); font-weight: 700; }
+.watched-files__group--changed .watched-files__group-head svg { color: var(--color-error); }
+.watched-files__group--changed .watched-files__count { border: var(--rule-thin) solid var(--color-error-line); background: var(--color-surface-raised); color: var(--color-error); }
+.watched-files__row.is-changed td { background: var(--color-error-surface); }
+.watched-files__table td.is-changed, .watched-files__table td.is-changed code { color: var(--color-error); font-weight: 700; }
+.watched-files__name { width: 100%; max-width: 0; min-width: 12rem; }
+.watched-files__name > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); min-width: 0; }
+.watched-files__name > div > code { min-width: 0; color: var(--color-ink); font-weight: 600; overflow-wrap: anywhere; white-space: normal; }
+.watched-files__name > div > code.is-removed { color: var(--color-error); text-decoration: line-through; }
+.watched-files__dir { display: block; margin-block-start: 1px; color: var(--color-muted); font-size: var(--text-xs); overflow-wrap: anywhere; white-space: normal; }
+.watched-files__badge { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 0 0.4rem; border-radius: 999px; font-size: 0.6875rem; font-weight: 700; line-height: 1.6; }
+.watched-files__badge svg { width: 0.7rem; height: 0.7rem; }
+.watched-files__badge--change { border: var(--rule-thin) solid var(--color-error-line); background: var(--color-surface-raised); color: var(--color-error); }
+.watched-files__badge--secret { border: var(--rule-thin) solid var(--color-warning-line); background: var(--color-warning-surface); color: var(--color-warning); }
+/* Phones: each file is a two-line card (name and size, then permissions · owner · modified); column headings are not needed. */
+@media (max-width: 39.999rem) {
+  .watched-files__toolbar { flex-direction: column; align-items: stretch; }
+  .watched-files__filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .watched-files__search { width: 100%; }
+  .watched-files__scroll { height: min(34rem, 58vh); }
+  .watched-files__table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .watched-files__table, .watched-files__table tbody, .watched-files__group-head, .watched-files__group-head th { display: block; }
+  .watched-files__row {
+    display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: var(--space-xs); row-gap: 2px;
+    padding: var(--space-xs) var(--space-sm); border-block-start: var(--rule-thin) solid var(--color-rule);
+  }
+  .watched-files__row.is-changed { background: var(--color-error-surface); }
+  .watched-files__row td { display: block; padding: 0; border: 0; background: transparent; font-size: var(--text-xs); text-align: start; }
+  .watched-files__row.is-changed td { background: transparent; }
+  .watched-files__row td.watched-files__name { grid-column: 1 / 4; grid-row: 1; max-width: none; min-width: 0; font-size: var(--text-sm); }
+  .watched-files__table .watched-files__row td:nth-child(4) { grid-column: 4; grid-row: 1; align-self: start; text-align: end; }
+  .watched-files__table .watched-files__row td:nth-child(2) { grid-column: 1; grid-row: 2; }
+  .watched-files__table .watched-files__row td:nth-child(3) { grid-column: 2; grid-row: 2; }
+  .watched-files__table .watched-files__row td:nth-child(5) { grid-column: 3 / 5; grid-row: 2; text-align: start; white-space: normal; }
+  .watched-files__row td:is(:nth-child(2), :nth-child(3))::after { content: "\00A0\00B7"; color: var(--color-muted); }
+  /* A removed file has no permissions, owner or date left to show. */
+  .watched-files__row.is-removed td:is(:nth-child(2), :nth-child(3), :nth-child(5)) { display: none; }
+}
+
+/* ---------- Agent list redesign: Security column, status-tinted rows, threshold ticks ---------- */
+/* Six columns: agent, resources, health, security, activity, actions. */
+.agent-roster-surface--inventory .agent-roster-table > thead > tr > th:first-child { width: 21%; }
+.agent-roster-surface--inventory .agent-roster-table > thead > tr > th:nth-child(2) { width: 22%; }
+.agent-roster-surface--inventory .agent-roster-table > thead > tr > th:nth-child(3) { width: 19%; }
+.agent-roster-surface--inventory .agent-roster-table > thead > tr > th:nth-child(4) { width: 20%; }
+.agent-roster-surface--inventory .agent-roster-table > thead > tr > th:nth-child(5) { width: 12%; }
+.agent-roster-surface--inventory .agent-roster-table > thead > tr > th:last-child { width: 6%; }
+/* Security chips use the Health Checks chip style; five short names wrap instead of a 2 x 2 grid, then one summary pill. */
+.roster-security { display: grid; justify-items: stretch; gap: 0.4rem; min-width: 0; }
+/* Needs Agent 1.6.0 is a compact label, as wide as its text. */
+.roster-security__summary, .roster-security-cell > .roster-security__summary { display: inline-flex; width: auto; max-width: 100%; }
+.agent-roster-surface--inventory .agent-roster-table .agent-roster-checks--security > tbody { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.agent-roster-surface--inventory .agent-roster-table .agent-roster-checks--security tr { flex: 0 0 auto; }
+.roster-security__summary { font-size: var(--text-xs); }
+/* Rows that need attention carry their status colour on the card border. */
+.agent-roster-surface--inventory .agent-roster-table > tbody > tr.agent-roster-row--critical > * { border-color: var(--color-error-line); }
+.agent-roster-surface--inventory .agent-roster-table > tbody > tr.agent-roster-row--warning > * { border-color: var(--color-warning-line); }
+/* Resource bar: a tick marks this agent's own alert threshold. */
+.roster-resource__bar { position: relative; display: block; min-width: 0; }
+.roster-resource__bar > progress { width: 100%; }
+.roster-resource__bar[style]::after {
+  content: ""; position: absolute; inset-block: -3px; inset-inline-start: var(--limit); width: 2px; border-radius: 1px;
+  background: var(--color-ink-2); transform: translateX(-1px);
+}
+@container agent-roster (width > 70rem) {
+  /* Six columns share the row, so the middle cells use smaller side padding and the bar gets the spare width. */
+  .agent-roster-surface--inventory .agent-roster-table > :is(thead, tbody) > tr > :not(:first-child, :last-child) { padding-inline: var(--space-sm); }
+  .agent-roster-surface--inventory .roster-resource { grid-template-columns: max-content minmax(2.5rem, 1fr) max-content; }
+  .agent-roster-surface--inventory .roster-resource__bar { grid-column: 2; grid-row: 1; }
+  .agent-roster-surface--inventory .roster-resource__bar > progress { display: block; }
+}
+/* Cards (narrow containers): the Security chips get their own labelled row under Health Checks. */
+@container agent-roster (max-width: 70rem) {
+  .agent-roster-surface--inventory .agent-roster-table > tbody > tr { grid-template-areas: "identity actions" "resources resources" "checks checks" "security security" "activity activity"; }
+  .agent-roster-surface--inventory .agent-roster-table > tbody > tr.agent-roster-row--critical { border-color: var(--color-error-line); }
+  .agent-roster-surface--inventory .agent-roster-table > tbody > tr.agent-roster-row--warning { border-color: var(--color-warning-line); }
+  .agent-roster-surface--inventory td.roster-security-cell { grid-area: security; }
+  .agent-roster-surface--inventory td.roster-security-cell::before { font-size: var(--text-sm); color: var(--color-muted); font-weight: 500; margin-block-end: var(--space-xs); }
+  .agent-roster-surface--inventory .roster-security { grid-template-columns: minmax(0, 1fr); }
+}
+@container agent-roster (min-width: 42rem) and (max-width: 70rem) {
+  .agent-roster-surface--inventory .agent-roster-table > tbody > tr { grid-template-areas: "identity identity actions" "resources checks checks" "resources security security" "activity activity activity"; }
+}
+/* With six columns the identity column is narrower: the status pill and version wrap onto a second line instead of squeezing the version. */
+@container agent-roster (width > 70rem) {
+  .agent-roster-surface--inventory .roster-identity__meta { flex-wrap: wrap; row-gap: var(--space-2xs); }
+  .agent-roster-surface--inventory .roster-identity__meta > span { white-space: nowrap; }
+}
+/* Health chips size to their names and wrap, like the Security chips, so a narrow column never cuts "Database" short. */
+@container agent-roster (width > 70rem) {
+  .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks > tbody { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+  .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks tr { flex: 0 0 auto; }
+  .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks th[scope="row"] { overflow: visible; }
+}
+/* Roster chips sized as on the approved canvas: 24px chips, 11.5px names, 12px icons, a 22px summary pill. */
+@container agent-roster (width > 70rem) {
+  .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks > tbody { gap: 4px; }
+  .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks tr { min-height: 1.6667rem; gap: 4px; padding: 0 0.4861rem; border-radius: 6px; }
+  .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks :is(th, td) { font-size: 0.7986rem; }
+  .agent-roster-surface--inventory .agent-roster-check td > span > svg { width: 0.8333rem; height: 0.8333rem; }
+  .agent-roster-surface--inventory .roster-security { gap: 6px; }
+  .agent-roster-surface--inventory .roster-security__summary { min-height: 1.5278rem; padding: 0 0.5556rem 0 0.4167rem; gap: 4px; font-size: 0.7639rem; }
+  .agent-roster-surface--inventory .roster-security__summary svg { width: 0.8333rem; height: 0.8333rem; }
+}
+/* Fixed chip grids in every roster layout: Health Checks two per row, Security Checks at most three per row. */
+.agent-roster-surface--inventory .agent-roster-table .agent-roster-checks > tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.agent-roster-surface--inventory .agent-roster-table .agent-roster-checks--security > tbody { grid-template-columns: repeat(3, auto); justify-content: start; }
+.agent-roster-surface--inventory .agent-roster-table .agent-roster-checks tr { min-width: 0; }
+@container agent-roster (width > 70rem) {
+  .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks > tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks--security > tbody { grid-template-columns: repeat(3, auto); justify-content: start; }
+  .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks th[scope="row"] { overflow: hidden; text-overflow: ellipsis; }
+}
+/* Security needs room for three chips per row ("Self-Check" is the longest), so it takes a little width from Resources and Health. */
+.agent-roster-surface--inventory .agent-roster-table > thead > tr > th:first-child { width: 18%; }
+.agent-roster-surface--inventory .agent-roster-table > thead > tr > th:nth-child(2) { width: 19%; }
+.agent-roster-surface--inventory .agent-roster-table > thead > tr > th:nth-child(3) { width: 20%; }
+.agent-roster-surface--inventory .agent-roster-table > thead > tr > th:nth-child(4) { width: 25%; }
+.agent-roster-surface--inventory .agent-roster-table > thead > tr > th:nth-child(5) { width: 12%; }
+.agent-roster-surface--inventory .agent-roster-table > thead > tr > th:last-child { width: 6%; }
+@container agent-roster (width > 70rem) {
+  .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks tr { padding-inline: 0.4167rem; }
+}
+
+/* Card layouts: Security chips keep their full label ("Self-Check") and wrap instead of squeezing.
+   Each chip is at least a quarter of the row wide, so a row never holds more than three. */
+@container agent-roster (max-width: 70rem) {
+  .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks--security > tbody { display: flex; flex-wrap: wrap; }
+  .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks--security tr { flex: 0 0 auto; min-width: calc(25% + 1px); }
+  .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks--security th[scope="row"] { overflow: visible; text-overflow: clip; white-space: nowrap; }
+}
+
+/* Security check cards: the status badge always stays on the title row; when space runs out the name wraps instead.
+   On phones the title row gets more room above the content. */
+.agent-security__check-head { flex-wrap: nowrap; }
+.agent-security__check-head h4 { flex: 0 1 auto; }
+.agent-security__check-head > .status { flex: none; white-space: nowrap; }
+@media (max-width: 39.999rem) {
+  .agent-security__check-head { margin-block-end: var(--space-xs); }
+}
+
+/* SSH Logins when stacked (phone and tablet): the panel grows with its list, so it must not be a scroll box.
+   A non-scrolling box with overscroll containment swallows touch swipes and the page stops scrolling there.
+   Long groups show five IPs with Show All instead. Side by side on desktop the panel keeps its inner scroll. */
+.agent-security__ip-more { display: none; }
+@container agent-health-checks (max-width: 63.999rem) {
+  .agent-security__ips-body { overflow: visible; overscroll-behavior: auto; }
+  .agent-security__ip-list[data-collapsed] > li:nth-child(n + 6) { display: none; }
+  .agent-security__ip-more { display: inline-flex; justify-self: stretch; justify-content: center; gap: var(--space-xs); min-height: 2.75rem; font-size: var(--text-sm); }
+  .agent-security__ip-more svg { width: 1rem; height: 1rem; }
+}
+
+/* A metric near or over its alert limit also colours its value, as on the canvas; normal values stay ink. */
+.roster-resource[data-level="warning"] .numeric { color: var(--color-warning); }
+.roster-resource[data-level="critical"] .numeric { color: var(--color-error); }
+.roster-resources--stale .roster-resource .numeric { color: var(--color-muted); }
+/* Phone: project actions share one row (Maintenance, Health Checks, ⋯) instead of wrapping one per line;
+ * the smallest phones drop the button icons so both labels still fit in full. */
+@media (max-width: 39.999rem) {
+  .project-management-actions { flex-wrap: nowrap; gap: var(--space-xs); }
+  .project-management-actions > .button { flex: 1 1 0; min-width: 0; padding-inline: var(--space-sm); }
+}
+@media (max-width: 23.999rem) {
+  .project-management-actions > .button > svg { display: none; }
+}
+/* Phone: the four-column IP table squeezed Details to "ro…". Each IP becomes a two-line item instead:
+ * status, IP and actions on top, the full details underneath; the column header row is not needed. */
+@media (max-width: 39.999rem) {
+  .agent-security__ip-columns { display: none; }
+  .agent-security__ip-list > li {
+    grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "status ip actions" "meta meta actions";
+    row-gap: var(--space-3xs); padding-block: var(--space-xs);
+  }
+  .agent-security__ip-list > li > .agent-security__ip-status { grid-area: status; }
+  .agent-security__ip-list > li > code { grid-area: ip; }
+  .agent-security__ip-list > li > .agent-security__ip-meta { grid-area: meta; white-space: normal; overflow-wrap: anywhere; }
+  .agent-security__ip-list > li > .agent-security__ip-actions { grid-area: actions; gap: var(--space-xs); }
+}
+/* Touch screens: IP actions grow to 36px, and with their invisible edge each takes a 44px tap. */
+@media (pointer: coarse) {
+  .agent-security__ip-action { width: 2.5rem; height: 2.5rem; }
+  .agent-security__ip-action svg { width: 1rem; height: 1rem; }
+  .agent-security__ip-add, .agent-database-health__raw-button { min-height: 44px; }
+}
+/* Phone: the incident cause always sits under its title, so every History Records row reads the same way. */
+@media (max-width: 39.999rem) {
+  .incident-thread__title { flex-direction: column; align-items: flex-start; }
+}
+/* The headline keyword (60, Match, 4, —) reads in the cards' blue with a lighter blue underline on every security card,
+ * including a check that is off or has no data, so all cards share one look. */
+.agent-security__check .agent-security__metric strong {
+  color: var(--color-accent-text);
+  text-decoration: underline; text-decoration-thickness: 0.125em; text-underline-offset: 0.18em;
+  text-decoration-color: color-mix(in oklch, var(--color-accent) 45%, transparent);
+}
+/* Phone cards: the three resources were cramped columns with ticks at different heights. Each is now one aligned row
+ * (label · bar · value), so the bars share one start and end and read against each other at a glance. */
+@container agent-roster (max-width: 41.999rem) {
+  .agent-roster-surface--inventory .roster-resources { grid-template-columns: minmax(0, 1fr); gap: 0.55rem; }
+  .agent-roster-surface--inventory .roster-resource { grid-template-columns: 2.6rem minmax(0, 1fr) 3.6rem; align-items: center; column-gap: var(--space-sm); }
+  .agent-roster-surface--inventory .roster-resource > div { display: contents; }
+  .agent-roster-surface--inventory .roster-resource > div > :first-child { grid-column: 1; grid-row: 1; }
+  .agent-roster-surface--inventory .roster-resource > div > :last-child { grid-column: 3; grid-row: 1; justify-self: end; }
+  .agent-roster-surface--inventory .roster-resource__bar,
+  .agent-roster-surface--inventory .roster-resource__empty { grid-column: 2; grid-row: 1; }
+  .agent-roster-surface--inventory .roster-resource progress,
+  .agent-roster-surface--inventory .roster-resource__empty { height: 6px; }
+  .agent-roster-surface--inventory .roster-resource__bar > progress { display: block; }
+  .agent-roster-surface--inventory .roster-resource__bar[style]::after { inset-block: -2px; width: 2px; background: var(--color-muted); }
+}
+/* Cards: only the icon and the name share the top row; the status + script version and the error message
+ * each break onto their own full-width row under the icon, instead of being squeezed beside it. */
+@container agent-roster (max-width: 70rem) {
+  .agent-roster-surface--inventory .roster-identity-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--space-sm); row-gap: var(--space-xs); }
+  .agent-roster-surface--inventory .roster-identity-row > .roster-identity { display: contents; }
+  .agent-roster-surface--inventory .roster-identity-row > .status-tile { grid-column: 1; grid-row: 1; }
+  .agent-roster-surface--inventory .roster-identity .entity-name { grid-column: 2; grid-row: 1; min-width: 0; }
+  .agent-roster-surface--inventory .roster-identity__meta { grid-column: 1 / -1; }
+  .agent-roster-surface--inventory .roster-identity__cause { grid-column: 1 / -1; margin: 0; white-space: normal; overflow: visible; }
+}
+/* Heartbeat and uptime: full units by default; phone cards use short units (45s ago, 1h 13m 53s) so they fit one line.
+ * The hidden version is display:none, so screen readers hear only the one on screen. */
+.roster-time--short { display: none; }
+@container agent-roster (max-width: 41.999rem) {
+  .agent-roster-surface--inventory .roster-time--long { display: none; }
+  .agent-roster-surface--inventory .roster-time--short { display: inline; }
+}
+/* Phone cards: the problem message sits in a tinted box matching the status pill (critical red, warning amber),
+ * so it reads as the reason for the status rather than as plain caption text. */
+@container agent-roster (max-width: 41.999rem) {
+  .agent-roster-surface--inventory .agent-roster-row--critical .roster-identity__cause,
+  .agent-roster-surface--inventory .agent-roster-row--warning .roster-identity__cause {
+    padding: var(--space-xs) var(--space-sm); border: var(--rule-thin) solid; border-radius: var(--radius-md);
+    font-size: var(--text-sm); font-weight: 600; line-height: 1.4; justify-self: stretch; width: auto; max-width: none; box-sizing: border-box;
+  }
+  .agent-roster-surface--inventory .agent-roster-row--critical .roster-identity__cause {
+    border-color: var(--color-error-line); background: var(--color-error-surface); color: var(--color-error);
+  }
+  .agent-roster-surface--inventory .agent-roster-row--warning .roster-identity__cause {
+    border-color: var(--color-warning-line); background: var(--color-warning-surface); color: var(--color-warning);
+  }
+}
+/* Phone cards: the identity block (status row and problem box) spans the full card width; ⋯ keeps the top-right
+ * corner over it, and the name leaves room for it. */
+@container agent-roster (max-width: 41.999rem) {
+  .agent-roster-surface--inventory .agent-roster-table > tbody > tr > .server-cell { grid-column: 1 / -1; grid-row: 1; }
+  .agent-roster-surface--inventory .agent-roster-table > tbody > tr > .row-action { grid-column: 2; grid-row: 1; justify-self: end; align-self: start; position: relative; z-index: 1; }
+  .agent-roster-surface--inventory .server-cell .roster-identity .entity-name { padding-inline-end: 3.25rem; }
+}
+/* Stale agent card (design C): one signal each. The red box carries how long the agent has been silent,
+ * Resources gets an "As Of" date pill instead of the "Last Reported · Stale" line, and Last Heartbeat turns red
+ * instead of carrying a second Overdue badge. Phone cards only; the desktop table keeps its own wording. */
+.roster-resources__head, .roster-identity__cause-icon, .roster-identity__cause-age { display: none; }
+@container agent-roster (max-width: 41.999rem) {
+  .agent-roster-surface--inventory .roster-identity__cause { display: flex; align-items: center; gap: var(--space-xs); }
+  .agent-roster-surface--inventory .roster-identity__cause-icon { display: block; flex: none; width: 1rem; height: 1rem; }
+  .agent-roster-surface--inventory .roster-identity__cause-age { display: inline; white-space: pre; }
+  .agent-roster-surface--inventory .roster-resources__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+  /* Every phone card titles its bars "Resources", matching the Health Checks and Security Checks labels below. */
+  .agent-roster-surface--inventory .roster-resources__head { min-height: 1.5rem; }
+  .agent-roster-surface--inventory .roster-resources__head > span:first-child { color: var(--color-muted); font-size: var(--text-sm); font-weight: 500; }
+  .agent-roster-surface--inventory .roster-resources__asof {
+    display: inline-flex; align-items: center; min-height: 1.5rem; padding: 0 var(--space-sm); border-radius: var(--radius-pill);
+    background: var(--color-paper-3); color: var(--color-ink-2); font-size: var(--text-xs); font-weight: 700; white-space: nowrap;
+  }
+  .agent-roster-surface--inventory .roster-resource-freshness { display: none; }
+  .agent-roster-surface--inventory .roster-overdue { display: none; }
+  .agent-roster-surface--inventory .roster-heartbeat-value--overdue { color: var(--color-error); }
+  .agent-roster-surface--inventory .roster-heartbeat-value--overdue .live-dot { background: var(--color-error-fill); }
 }

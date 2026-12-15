@@ -25,6 +25,7 @@ interface UserRow extends RowDataPacket {
   role: "admin" | "operator" | "sub_admin";
   permissions_json: unknown;
   is_disabled: number;
+  must_change_password: number;
   failed_login_count: number;
   locked_until: string | null;
 }
@@ -67,7 +68,7 @@ export function createAuthRouter(config: AppConfig): Router {
       const body = loginBodySchema.parse(request.body);
       const email = body.email.toLowerCase();
       const [rows] = await getPool(config).execute<UserRow[]>(
-        `SELECT id, public_id, email, password_hash, role, permissions_json, is_disabled, failed_login_count, locked_until
+        `SELECT id, public_id, email, password_hash, role, permissions_json, is_disabled, must_change_password, failed_login_count, locked_until
          FROM internal_users
          WHERE email = ? AND is_delete = 0
          LIMIT 1`,
@@ -164,7 +165,10 @@ export function createAuthRouter(config: AppConfig): Router {
         body.remember_session ? REMEMBER_SESSION_SECONDS : undefined
       );
       const payload: SessionResponse = {
-        user: { id: user.public_id, email: user.email, role: user.role, permissions: readPermissions(user.permissions_json) },
+        user: {
+          id: user.public_id, email: user.email, role: user.role, permissions: readPermissions(user.permissions_json),
+          must_change_password: Number(user.must_change_password) === 1
+        },
         csrf_token: csrfToken
       };
       response.status(200).json(payload);
@@ -180,7 +184,7 @@ export function createAuthRouter(config: AppConfig): Router {
    */
   router.get(
     "/session",
-    authenticate(config),
+    authenticate(config, { allowPasswordChangeRequired: true }),
     asyncHandler(async (request, response) => {
       const auth = request.auth!;
       response.status(200).json({
@@ -199,7 +203,7 @@ export function createAuthRouter(config: AppConfig): Router {
    */
   router.post(
     "/logout",
-    authenticate(config),
+    authenticate(config, { allowPasswordChangeRequired: true }),
     requireCsrf,
     asyncHandler(async (request, response) => {
       const now = Date.now();
@@ -233,7 +237,7 @@ export function createAuthRouter(config: AppConfig): Router {
    */
   router.post(
     "/password",
-    authenticate(config),
+    authenticate(config, { allowPasswordChangeRequired: true }),
     requireCsrf,
     rateLimit({
       windowMs: 15 * 60 * 1000,
@@ -260,7 +264,7 @@ export function createAuthRouter(config: AppConfig): Router {
         const passwordHash = await hashPassword(body.new_password);
         const now = Date.now();
         await connection.execute(
-          "UPDATE internal_users SET password_hash = ?, failed_login_count = 0, locked_until = NULL, updated_at = ? WHERE id = ?",
+          "UPDATE internal_users SET password_hash = ?, must_change_password = 0, failed_login_count = 0, locked_until = NULL, updated_at = ? WHERE id = ?",
           [passwordHash, now, auth.userInternalId]
         );
         await connection.execute(

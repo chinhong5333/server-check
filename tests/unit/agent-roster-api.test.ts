@@ -41,6 +41,7 @@ beforeEach(() => {
       telegram_alert_cooldown_seconds: 900, telegram_recovery_cooldown_seconds: 30, middleware_failure_threshold: 2,
       ...overrides
     }], []];
+    if (sql.includes("FROM incidents")) return [[], []];
     throw new Error("Unexpected query");
   });
 });
@@ -56,6 +57,18 @@ describe("agent roster API", () => {
     expect(sql).toContain("m.received_at = a.last_heartbeat_at");
     expect(sql).toContain("m.is_delete = 0 ORDER BY m.id DESC LIMIT 1");
     expect(sql).toContain("a.project_id = ? AND a.is_delete = 0");
+  });
+  it("summarises open security alerts per check and the FTP warning, and null before agent 1.6.0 reports", async () => {
+    overrides = { security_reported: 1, ftp_open: 1 };
+    const base = execute.getMockImplementation()!;
+    execute.mockImplementation(async (sql: string, params?: unknown[]) => sql.includes("FROM incidents")
+      ? [[{ agent_id: "2", incident_type: "unknown_login", open_count: 2 }, { agent_id: "2", incident_type: "file_changed", open_count: 1 }], []]
+      : base(sql, params));
+    const reported = await request(app()).get("/project-1/agents");
+    expect(reported.body[0].security).toEqual({ open_alerts: { ssh_logins: 2, watched_files: 1 }, warnings: ["listening_ports"] });
+    overrides = { security_reported: 0, ftp_open: null };
+    const notReported = await request(app()).get("/project-1/agents");
+    expect(notReported.body[0].security).toBeNull();
   });
   it("returns explicit nulls for agents without uptime or health snapshots", async () => {
     overrides = { last_uptime_seconds: null, last_uptime_received_at: null, last_service_checks_json: null, latest_database_health_json: null };

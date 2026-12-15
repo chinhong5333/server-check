@@ -9,6 +9,7 @@ import { getPool, verifyDatabaseConnection, type RowDataPacket } from "./db.js";
 import { AppError, asyncHandler, errorHandler } from "./errors.js";
 import { createLogger } from "./logger.js";
 import { createAgentsRouter } from "./routes/agents.js";
+import { createAgentSecurityRouter } from "./routes/security.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createHeartbeatRouter } from "./routes/heartbeat.js";
 import { createProjectsRouter } from "./routes/projects.js";
@@ -97,6 +98,7 @@ export function createApp(config: AppConfig) {
   app.use("/api/v1/projects", createMaintenanceRouter(config));
   app.use("/api/v1/maintenance/all-projects", createAllProjectsMaintenanceRouter(config));
   app.use("/api/v1/agents", createAgentsRouter(config));
+  app.use("/api/v1/agents", createAgentSecurityRouter(config));
   app.use("/api/v1/settings", createSettingsRouter(config));
   app.use("/api/v1/admins", createAdminsRouter(config));
 

@@ -66,9 +66,10 @@ function loadItem(load: number | null, perCore: number | undefined, cpuCount: nu
     key: "load", label: t("Load Average (5 Min)"), state,
     value: formatLoadAverage(load),
     limit: formatLoadAverage(limit),
+    // Same shape as the RAM and storage rules: the limit first, then how it is worked out from the per-core setting.
     rule: !valid(perCore) ? t("Not Reported")
-      : valid(cpuCount) && cpuCount > 0 ? t("{0} Per Core × {1} Cores", formatLoadAverage(perCore), cpuCount)
-      : t("{0} Per Core", formatLoadAverage(perCore)),
+      : limit !== null ? t("Alert When Load ≥ {0} · {1} Per Core × {2} Cores", formatLoadAverage(limit), formatLoadAverage(perCore), cpuCount!)
+      : t("Alert When Load ≥ {0} Per Core", formatLoadAverage(perCore)),
     headroom: valid(load) && limit !== null ? formatLoadAverage(Math.max(0, limit - load)) : null,
     meter: valid(load) && limit !== null && scale
       ? { fill: clamp(load * 100 / scale), tick: limit * 100 / scale, label: t("Load {0}, alert at {1}", formatLoadAverage(load), formatLoadAverage(limit)) }

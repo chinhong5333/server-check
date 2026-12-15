@@ -59,6 +59,15 @@ import { holdToConfirm } from "./helpers/hold-confirm";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
+/** Rename and Delete live in the project ⋯ menu; open it (jsdom has no popover support). */
+function openProjectMenu(name: string) {
+  const panel = screen.getByLabelText(`Actions For ${name}`);
+  let open = false;
+  Object.assign(panel, { showPopover: () => { open = true; panel.style.display = "block"; }, hidePopover: () => { open = false; panel.style.display = "none"; } });
+  vi.spyOn(panel, "matches").mockImplementation(() => open);
+  fireEvent.click(screen.getByRole("button", { name: `More Actions For ${name}` }));
+}
+
 describe("Projects collection flow", () => {
   beforeEach(() => {
     apiFetchMock.mockReset();
@@ -158,6 +167,7 @@ describe("Projects collection flow", () => {
       </ToastProvider>
     );
 
+    openProjectMenu("Project Atlas");
     const renameTrigger = screen.getByRole("button", { name: "Rename Project" });
     fireEvent.click(renameTrigger);
     const dialog = screen.getByRole("dialog", { name: "Rename Project" });
@@ -201,6 +211,7 @@ describe("Projects collection flow", () => {
       </ToastProvider>
     );
 
+    openProjectMenu("Project Atlas");
     const deleteTrigger = screen.getByRole("button", { name: "Delete Project" });
     fireEvent.click(deleteTrigger);
     const firstConfirmation = screen.getByRole("dialog", { name: "Delete Project Atlas?" });

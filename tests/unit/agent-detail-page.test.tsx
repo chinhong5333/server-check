@@ -25,10 +25,12 @@ describe("agent detail incident history", () => {
     document.cookie = "agent_detail_layout=v1; path=/";
     apiFetchMock.mockReset();
     apiFetchMock.mockImplementation((path: string) => {
+      if (path.endsWith("/security")) return Promise.reject(new Error("Security data is outside this test."));
       if (path.endsWith("/telegram-deliveries")) {
         return Promise.resolve([
           {
             id: "delivery-1",
+            incident_id: "incident-1",
             event_type: "opened",
             incident_type: "heartbeat_missed",
             probable_cause: "Heartbeat overdue",
@@ -216,24 +218,22 @@ describe("agent detail incident history", () => {
     fireEvent.click(within(stateHelpDialog).getByRole("button", { name: "Close Server State Definitions" }));
     await waitFor(() => expect(stateHelpTrigger).toHaveFocus());
     expect(screen.getByText("No Metric History Yet")).toBeInTheDocument();
-    const incidentTab = screen.getByRole("tab", { name: /Incident History/ });
-    const telegramTab = screen.getByRole("tab", { name: /Telegram Delivery Log/ });
-    expect(incidentTab).toHaveAttribute("aria-selected", "true");
-    expect(telegramTab).toHaveAttribute("aria-selected", "false");
-    expect(screen.getByRole("heading", { level: 2, name: "Incident History" })).toBeInTheDocument();
-    expect(screen.getByText("Conditions recorded for this agent, with the newest occurrence first.")).toBeInTheDocument();
-    const incidentHistory = screen.getByRole("region", { name: "Incident History" });
-    expect(within(incidentHistory).getByRole("columnheader", { name: "Incident" })).toBeInTheDocument();
-    expect(within(incidentHistory).getByRole("columnheader", { name: "Details" })).toBeInTheDocument();
-    expect(within(incidentHistory).getByRole("columnheader", { name: "Occurred At" })).toBeInTheDocument();
-    expect(within(incidentHistory).queryByRole("columnheader", { name: "State" })).not.toBeInTheDocument();
-    expect(within(incidentHistory).queryByRole("columnheader", { name: "Recovered" })).not.toBeInTheDocument();
-    expect(within(incidentHistory).getByText("01 Sep 2026")).toBeInTheDocument();
-    expect(screen.queryByText("Resolved")).not.toBeInTheDocument();
-    expect(screen.queryByText("Still open")).not.toBeInTheDocument();
-    expect(within(incidentHistory).getByText("Heartbeat overdue")).toBeInTheDocument();
-    expect(within(incidentHistory).getByText("Heartbeat Missed")).toBeInTheDocument();
-    const rawLogButton = within(incidentHistory).getByRole("button", { name: "View Raw Log" });
+    const history = screen.getByRole("region", { name: "History Records" });
+    expect(screen.queryByRole("tab", { name: /Telegram Delivery Log/ })).not.toBeInTheDocument();
+    expect(within(history).getByRole("button", { name: /^All/ })).toHaveAttribute("aria-pressed", "true");
+    expect(within(history).getByText("01 Sep 2026")).toBeInTheDocument();
+    const thread = within(history).getByRole("button", { name: /Heartbeat Missed.*Heartbeat overdue.*1 Sent/ });
+    expect(thread).toHaveAttribute("aria-expanded", "false");
+    expect(within(history).queryByText("Incident Opened")).not.toBeInTheDocument();
+    fireEvent.click(thread);
+    expect(thread).toHaveAttribute("aria-expanded", "true");
+    const steps = within(history).getByRole("list", { name: "Heartbeat Missed Timeline" });
+    expect(within(steps).getByText("Incident Opened")).toBeInTheDocument();
+    expect(within(steps).getByText("Telegram Alert")).toBeInTheDocument();
+    expect(within(steps).getByText("Sent")).toBeInTheDocument();
+    expect(within(steps).getByText("Resolved")).toBeInTheDocument();
+    expect(within(steps).getByText("After 2 Minutes")).toBeInTheDocument();
+    const rawLogButton = within(history).getByRole("button", { name: "View Last Raw Log" });
     fireEvent.click(rawLogButton);
     const rawLogDialog = screen.getByRole("dialog", { name: "Incident Raw Log" });
     expect(within(rawLogDialog).getByText(/complete normalized record for heartbeat missed/i)).toBeInTheDocument();
@@ -242,16 +242,6 @@ describe("agent detail incident history", () => {
     expect(rawLogDialog.querySelector("code")?.textContent).toContain('"severity": "critical"');
     fireEvent.click(within(rawLogDialog).getByRole("button", { name: "Close Incident Raw Log" }));
     await waitFor(() => expect(rawLogButton).toHaveFocus());
-    expect(screen.queryByRole("region", { name: "Telegram Delivery Log" })).not.toBeInTheDocument();
-    fireEvent.keyDown(incidentTab, { key: "ArrowRight" });
-    await waitFor(() => expect(telegramTab).toHaveFocus());
-    expect(telegramTab).toHaveAttribute("aria-selected", "true");
-    expect(screen.queryByRole("region", { name: "Incident History" })).not.toBeInTheDocument();
-    const telegramLog = screen.getByRole("region", { name: "Telegram Delivery Log" });
-    expect(within(telegramLog).getByRole("columnheader", { name: "Delivery" })).toBeInTheDocument();
-    expect(within(telegramLog).getByText("Sent")).toBeInTheDocument();
-    expect(within(telegramLog).getByText("Delivered")).toBeInTheDocument();
-    expect(within(telegramLog).getAllByText("01 Sep 2026").length).toBeGreaterThanOrEqual(2);
   });
 
   it.each([[0.43, "0.43"], [0, "0.00"], [null, "--"]])("presents raw load from the latest heartbeat (%s)", async (latestLoad, expectedLoad) => {

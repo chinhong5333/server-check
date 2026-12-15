@@ -16,6 +16,28 @@ export function serverUptimeText(seconds: number | null | undefined): string {
   return formatServerUptime(seconds, durationLabel, t("Not Available"));
 }
 
+const SHORT_DURATION_LABELS = { Day: "{0}d", Hour: "{0}h", Minute: "{0}m", Second: "{0}s" } as const;
+
+/** Time since a moment in its largest short unit (45s, 14m, 3h, 100d), for narrow phone cards. */
+export function formatShortAge(value: number, now = Date.now()): string {
+  const seconds = Math.max(0, Math.floor((now - value) / 1000));
+  if (seconds < 60) return t(SHORT_DURATION_LABELS.Second, seconds);
+  if (seconds < 3600) return t(SHORT_DURATION_LABELS.Minute, Math.floor(seconds / 60));
+  if (seconds < 86400) return t(SHORT_DURATION_LABELS.Hour, Math.floor(seconds / 3600));
+  return t(SHORT_DURATION_LABELS.Day, Math.floor(seconds / 86400));
+}
+
+/** Compact "As Of" moment: the time when it is today (6:52 PM), otherwise month and day (Sep 6). */
+export function formatShortDate(value: number, now = Date.now()): string {
+  const sameDay = new Date(value).toDateString() === new Date(now).toDateString();
+  return new Intl.DateTimeFormat(intlLocale, sameDay ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric" }).format(new Date(value));
+}
+
+/** Reported OS uptime with short units (1h 13m 53s), for narrow phone cards. */
+export function serverUptimeShortText(seconds: number | null | undefined): string {
+  return formatServerUptime(seconds, (value, unit) => t(SHORT_DURATION_LABELS[unit], value), t("Not Available"));
+}
+
 const compactNumber = perLocale(() => new Intl.NumberFormat(intlLocale, {
   notation: "compact",
   maximumFractionDigits: 1
@@ -104,10 +126,11 @@ export function formatTime(value: number | null | undefined): string {
   return new Intl.DateTimeFormat(intlLocale, { timeStyle: "medium" }).format(new Date(value));
 }
 
-export function formatRelativeTime(value: number | null | undefined, now = Date.now()): string {
+/** "45 seconds ago"; the narrow style ("45s ago") is for phone cards. */
+export function formatRelativeTime(value: number | null | undefined, now = Date.now(), style: "long" | "narrow" = "long"): string {
   if (!valid(value)) return t("Never");
   const seconds = Math.round((value - now) / 1000);
-  const formatter = new Intl.RelativeTimeFormat(intlLocale, { numeric: "auto" });
+  const formatter = new Intl.RelativeTimeFormat(intlLocale, { numeric: "auto", style });
   if (Math.abs(seconds) < 60) return formatter.format(seconds, "second");
   const minutes = Math.round(seconds / 60);
   if (Math.abs(minutes) < 60) return formatter.format(minutes, "minute");

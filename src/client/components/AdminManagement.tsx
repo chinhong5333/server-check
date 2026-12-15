@@ -3,6 +3,9 @@ import { createAdminBodySchema } from "../../shared/contracts";
 import { type Permission } from "../../shared/permissions";
 import { MemberPermissionSummary } from "./MemberPermissionSummary";
 import { MemberStatusButton } from "./MemberStatusButton";
+import { RequirePasswordChangeButton } from "./RequirePasswordChangeButton";
+import { ResetMemberPasswordButton } from "./ResetMemberPasswordButton";
+import { useAuth } from "../auth/AuthProvider";
 import { PermissionChecklist } from "./PermissionChecklist";
 import { EditMemberPermissions } from "./EditMemberPermissions";
 import { apiFetch } from "../api";
@@ -14,8 +17,9 @@ import { formatCount } from "../lib/format";
 import { t } from "../i18n";
 
 export function AdminManagement() {
-  const load = useCallback(() => apiFetch<Array<{ id: string; email: string; role: "admin" | "sub_admin"; enabled: boolean; permissions: Permission[]; created_at: number }>>("/api/v1/admins"), []);
+  const load = useCallback(() => apiFetch<Array<{ id: string; email: string; role: "admin" | "sub_admin"; enabled: boolean; must_change_password: boolean; permissions: Permission[]; created_at: number }>>("/api/v1/admins"), []);
   const admins = useApiResource("administrators", load);
+  const { user } = useAuth();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"admin" | "sub_admin">("sub_admin");
   const [permissions, setPermissions] = useState<Permission[]>([]);
@@ -53,6 +57,7 @@ export function AdminManagement() {
     <div className="section-heading teams-heading"><div><h2 id="admin-management-title">{t("Team Members")}</h2>
       <p>{t("Admins have full access. Sub-admins can only use their assigned permissions.")}</p></div>
       <div className="teams-actions">{admins.status === "success" && <span className="numeric section-count">{t((admins.data?.length ?? 0) === 1 ? "Total {0} Member" : "Total {0} Members", formatCount(admins.data?.length ?? 0))}</span>}
+        <RequirePasswordChangeButton onSaved={(count) => { setMessage(t("{0} accounts were signed out and must choose a new password.", formatCount(count))); admins.reload(); }} />
         <button ref={trigger} className="button button--primary" type="button" aria-haspopup="dialog" aria-controls="add-admin-dialog"
           onClick={() => { setMessage(""); setError(""); setRole("sub_admin"); setPermissions([]); setOpen(true); }}><UserPlus aria-hidden="true" />{t("Add Member")}</button>
       </div>
@@ -66,10 +71,10 @@ export function AdminManagement() {
           <thead><tr><th scope="col">{t("Email Address")}</th><th scope="col">{t("Role")}</th><th scope="col">{t("Permissions")}</th><th scope="col">{t("Joined")}</th><th scope="col">{t("Actions")}</th></tr></thead>
           <tbody>{admins.data!.map((admin) => <tr key={admin.id}>
             <th scope="row" data-label={t("Email Address")}><span className="team-member-identity"><span className="team-member-avatar"><UserRound aria-hidden="true" /></span><strong>{admin.email}</strong></span></th>
-            <td data-label={t("Role")}><span className="team-member-role">{admin.role === "sub_admin" ? t("Sub-Admin") : t("Admin")}</span>{admin.role === "sub_admin" && <span className={`member-status ${admin.enabled ? "member-status--enabled" : "member-status--disabled"}`}>{admin.enabled ? t("Enabled") : t("Disabled")}</span>}</td>
+            <td data-label={t("Role")}><span className="team-member-role">{admin.role === "sub_admin" ? t("Sub-Admin") : t("Admin")}</span>{admin.role === "sub_admin" && <span className={`member-status ${admin.enabled ? "member-status--enabled" : "member-status--disabled"}`}>{admin.enabled ? t("Enabled") : t("Disabled")}</span>}{admin.must_change_password && <span className="member-status member-status--pending">{t("Password Change Required")}</span>}</td>
             <td data-label={t("Permissions")}>{admin.role !== "sub_admin" ? t("Full Access") : <MemberPermissionSummary member={admin} />}</td>
             <td data-label={t("Joined")}>{admin.created_at ? <DateTimeStamp value={admin.created_at} /> : <span>--</span>}</td>
-            <td data-label={t("Actions")}>{admin.role === "sub_admin" ? <div className="member-actions"><EditMemberPermissions member={admin} onSaved={admins.reload} /><MemberStatusButton member={admin} onSaved={admins.reload} /></div> : <span>—</span>}</td>
+            <td data-label={t("Actions")}>{admin.id === user?.id ? <span>—</span> : <div className="member-actions">{admin.role === "sub_admin" && <><EditMemberPermissions member={admin} onSaved={admins.reload} /><MemberStatusButton member={admin} onSaved={admins.reload} /></>}<ResetMemberPasswordButton member={admin} onSaved={admins.reload} /></div>}</td>
           </tr>)}</tbody>
         </table></div>)}
     </div>

@@ -1,0 +1,195 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AgentSecurityResponse } from "../../src/shared/security";
+
+import { holdToConfirm } from "./helpers/hold-confirm";
+
+const apiFetch = vi.fn();
+vi.mock("../../src/client/api", () => ({ apiFetch: (...args: unknown[]) => apiFetch(...args) }));
+
+const { AgentSecurity } = await import("../../src/client/components/AgentSecurity");
+const { LoginIpList } = await import("../../src/client/components/LoginIpList");
+const { ToastProvider } = await import("../../src/client/components/ToastProvider");
+
+const agentId = "00000000-0000-4000-8000-000000000001";
+const now = Date.now();
+const security: AgentSecurityResponse = {
+  report: {
+    received_at: now, integrity: null, cloud_assist: { installed: false, task_ids: [], script_line_count: 0 }, logins: [], login_history: null,
+    listening_ports: ["0.0.0.0:22", "127.0.0.1:3306", "0.0.0.0:443"],
+    watched_files: { scanned_at: now, files: [{ path: "/etc/passwd", group: "system", inode: "1", size_bytes: 1, modified_at: now, changed_at: now, mode: "644", uid: 0, gid: 0 }] }
+  },
+  integrity_status: "verified", monitoring_since: now, pre_monitoring_task_count: 0,
+  open_events: [{ id: "e1", incident_type: "unknown_login", severity: "critical", probable_cause: "SSH login from a new IP (198.51.100.7)",
+    details: { ips: ["198.51.100.7"] }, opened_at: now, updated_at: now }],
+  login_history_learned_at: now,
+  login_ips: [{ id: "ip1", ip_address: "198.51.100.7", status: "new", source: "login", label: "", login_count: 1, last_user: "root",
+    last_server_name: null, first_seen_at: now, last_seen_at: now, reviewed_at: null }],
+  checks: { ssh_logins: true, watched_files: true, listening_ports: true, cloud_assist: true, agent_self_check: true }
+};
+
+function renderList() {
+  render(<ToastProvider><LoginIpList agentId={agentId} loginIps={[]} learnedAt={now} canManage onChanged={() => undefined}
+    status={{ label: "Known IPs Only", tone: "healthy", Icon: () => null }} lastLogin={null} /></ToastProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Add IP Manually" }));
+  return screen.getByRole("dialog", { name: "Add IP Manually" });
+}
+
+beforeEach(() => apiFetch.mockReset());
+afterEach(cleanup);
+
+describe("Security Checks C2 layout", () => {
+  it("shows a verdict per group and the unauthorized IP ready to mark safe or acknowledge", async () => {
+    apiFetch.mockResolvedValue(security);
+    render(<ToastProvider><AgentSecurity agentId={agentId} canManage /></ToastProvider>);
+    const integrity = await screen.findByRole("region", { name: "Server Integrity" });
+    expect(within(integrity).queryByRole("heading", { name: "Server Integrity" })).not.toBeInTheDocument();
+    expect(within(integrity).queryByText("3 of 4 Passing")).not.toBeInTheDocument();
+    const access = screen.getByRole("region", { name: "Access" });
+    expect(within(access).queryByText("Who logged in over SSH?")).not.toBeInTheDocument();
+    expect(within(access).getByRole("button", { name: "Mark 198.51.100.7 Safe" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Acknowledge Login From New IP" })).toBeInTheDocument();
+  });
+
+  it("marks a check that is off as Not Monitored, keeps its data, and offers Turn On", async () => {
+    apiFetch.mockResolvedValue({ ...security, checks: { ...security.checks, listening_ports: false } });
+    const onTurnOn = vi.fn();
+    render(<ToastProvider><AgentSecurity agentId={agentId} canManage onTurnOn={onTurnOn} /></ToastProvider>);
+    const ports = await screen.findByRole("region", { name: "Open Ports" });
+    expect(ports).toHaveClass("agent-security__check--off");
+    expect(within(ports).getByText("Not Monitored")).toBeInTheDocument();
+    expect(within(ports).getByText("Listening Ports")).toBeInTheDocument();
+    expect(within(ports).getByRole("button", { name: "View Ports" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Watched Files" })).not.toHaveClass("agent-security__check--off");
+    fireEvent.click(within(ports).getByRole("button", { name: "Turn On" }));
+    expect(onTurnOn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Watched Files", () => {
+  it("groups files by folder under changed files, which come first with what changed, and finds files by name", async () => {
+    const report = security.report!;
+    const file = report.watched_files.files[0]!;
+    const files = [{ ...file, path: "/root/.ssh/id_ed25519", group: "secret" as const }, file, { ...file, path: "/opt/app/.env", group: "secret" as const, mode: "600" }];
+    const changed = { id: "f1", incident_type: "file_changed" as const, severity: "critical" as const, probable_cause: "", opened_at: now, updated_at: now,
+      details: { changes: [{ path: "/opt/app/.env", group: "secret", changes: ["content", "permissions"] }, { path: "/etc/sudoers.d/old", group: "system", changes: ["removed"] }] } };
+    apiFetch.mockResolvedValue({ ...security, open_events: [changed], report: { ...report, watched_files: { ...report.watched_files, files } } });
+    render(<ToastProvider><AgentSecurity agentId={agentId} canManage /></ToastProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "View Files" }));
+    const dialog = screen.getByRole("dialog", { name: "Watched Files" });
+    expect(within(dialog).getByRole("button", { name: /^All\s*3$/ })).toHaveAttribute("aria-pressed", "true");
+    const fileRows = () => within(dialog).getAllByRole("row").filter((row) => row.classList.contains("watched-files__row"));
+    expect(fileRows().map((row) => within(row).getAllByRole("cell")[0]!.getAttribute("title")))
+      .toEqual(["/etc/sudoers.d/old", "/opt/app/.env", "/etc/passwd", "/root/.ssh/id_ed25519"]);
+    expect(within(dialog).getAllByRole("rowheader").map((heading) => heading.textContent))
+      .toEqual(["Changed Since Last Check2", "/etc/1", "/root/.ssh/1"]);
+    const env = fileRows()[1]!;
+    expect(within(env).getByText("Content")).toBeInTheDocument();
+    expect(within(env).getByText("Secret")).toBeInTheDocument();
+    expect(within(env).getByText("600").closest("td")).toHaveClass("is-changed");
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Changed/ }));
+    expect(fileRows()).toHaveLength(2);
+    fireEvent.click(within(dialog).getByRole("button", { name: /^All\s*3$/ }));
+    fireEvent.change(within(dialog).getByRole("searchbox", { name: "Find A File Or Folder" }), { target: { value: "id_" } });
+    expect(fileRows().map((row) => within(row).getAllByRole("cell")[0]!.getAttribute("title"))).toEqual(["/root/.ssh/id_ed25519"]);
+  });
+});
+
+describe("Listening Ports", () => {
+  it("lists ports sorted by number with the total on top and flags FTP when port 21 listens", async () => {
+    const report = { ...security.report!, listening_ports: ["0.0.0.0:443", "[::]:21", "127.0.0.1:3306", "0.0.0.0:22"] };
+    apiFetch.mockResolvedValue({ ...security, report });
+    render(<ToastProvider><AgentSecurity agentId={agentId} canManage /></ToastProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "View Ports" }));
+    const dialog = screen.getByRole("dialog", { name: "Listening Ports" });
+    expect(within(dialog).getByText("Total 4 Ports")).toBeInTheDocument();
+    const rows = within(dialog).getAllByRole("row").slice(1);
+    expect(rows.map((row) => within(row).getAllByRole("cell")[0]!.textContent)).toEqual(["21FTP", "22", "443", "3306"]);
+    expect(rows[0]).toHaveClass("is-changed");
+    expect(within(rows[3]!).getByText("Local Only")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: /^FTP/ }));
+    expect(within(dialog).getAllByRole("row")).toHaveLength(2);
+  });
+});
+
+describe("SSH login IP list", () => {
+  it("counts IPs from the server's logs as unknown until reviewed and explains why they start unsafe", async () => {
+    const historyIp = { ...security.login_ips[0]!, id: "ip2", ip_address: "192.0.2.10", status: "unsafe" as const, source: "history" as const };
+    apiFetch.mockResolvedValue({ ...security, open_events: [], login_ips: [historyIp] });
+    render(<ToastProvider><AgentSecurity agentId={agentId} canManage /></ToastProvider>);
+    const access = await screen.findByRole("region", { name: "Access" });
+    expect(within(access).getByText(/start unsafe/)).toBeInTheDocument();
+    expect(within(access).getByRole("button", { name: "Mark 192.0.2.10 Safe" })).toBeInTheDocument();
+    expect(within(access).getByRole("button", { name: "Mark 192.0.2.10 Unsafe" })).toBeInTheDocument();
+  });
+
+  it("removes an IP only after a question and a hold-to-confirm step", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const onChanged = vi.fn();
+    apiFetch.mockResolvedValue(undefined);
+    render(<ToastProvider><LoginIpList agentId={agentId} loginIps={security.login_ips} learnedAt={now} canManage onChanged={onChanged}
+      status={{ label: "Known IPs Only", tone: "healthy", Icon: () => null }} lastLogin={null} /></ToastProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Remove 198.51.100.7" }));
+    const dialog = screen.getByRole("dialog", { name: "Remove IP Address" });
+    expect(dialog).toHaveTextContent("198.51.100.7");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("heading", { name: "Confirm Removal" })).toBeInTheDocument();
+    expect(apiFetch).not.toHaveBeenCalled();
+    holdToConfirm(screen.getByRole("button", { name: "Confirm Remove" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(apiFetch).toHaveBeenCalledWith(`/api/v1/agents/${agentId}/login-ips/ip1`, { method: "DELETE" });
+    vi.useRealTimers();
+  });
+
+  it("offers Show All for a group longer than five IPs and toggles it", () => {
+    const many = Array.from({ length: 7 }, (_, index) => ({ ...security.login_ips[0]!, id: `ip${index}`, ip_address: `192.0.2.${index + 1}` }));
+    render(<ToastProvider><LoginIpList agentId={agentId} loginIps={many} learnedAt={now} canManage onChanged={() => undefined}
+      status={{ label: "Needs Review", tone: "warning", Icon: () => null }} lastLogin={null} /></ToastProvider>);
+    const toggle = screen.getByRole("button", { name: "Show All 7" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toHaveAttribute("data-collapsed");
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Show Less" })).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).not.toHaveAttribute("data-collapsed");
+  });
+});
+
+describe("Add IP Manually", () => {
+  it("opens the form in a modal dialog instead of inline", () => {
+    const dialog = renderList();
+    expect(within(dialog).getByLabelText("IP Address")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close Add IP Manually" }));
+    expect(screen.queryByRole("dialog", { name: "Add IP Manually" })).not.toBeInTheDocument();
+  });
+
+  it("posts the canonical body and closes the dialog", async () => {
+    apiFetch.mockResolvedValue({ id: "new", resolved_alert_count: 0 });
+    const dialog = renderList();
+    fireEvent.change(within(dialog).getByLabelText("IP Address"), { target: { value: "203.0.113.24" } });
+    fireEvent.change(within(dialog).getByLabelText("Label"), { target: { value: "Office VPN" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add IP" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add IP Manually" })).not.toBeInTheDocument());
+    expect(apiFetch).toHaveBeenCalledWith(`/api/v1/agents/${agentId}/login-ips`,
+      { method: "POST", body: JSON.stringify({ ip_address: "203.0.113.24", label: "Office VPN", status: "safe" }) });
+  });
+
+  it("blocks an IP that is already in the list, including its IPv4-mapped form", () => {
+    render(<ToastProvider><LoginIpList agentId={agentId} loginIps={security.login_ips} learnedAt={now} canManage onChanged={() => undefined}
+      status={{ label: "Needs Review", tone: "warning", Icon: () => null }} lastLogin={null} /></ToastProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Add IP Manually" }));
+    const dialog = screen.getByRole("dialog", { name: "Add IP Manually" });
+    fireEvent.change(within(dialog).getByLabelText("IP Address"), { target: { value: "::FFFF:198.51.100.7" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add IP" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("This IP address is already in the list.");
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the dialog open with an error for an invalid IP", () => {
+    const dialog = renderList();
+    fireEvent.change(within(dialog).getByLabelText("IP Address"), { target: { value: "not-an-ip" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add IP" }));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("Enter a valid IPv4 or IPv6 address.");
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+});

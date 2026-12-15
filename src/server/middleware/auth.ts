@@ -15,6 +15,7 @@ interface SessionRow extends RowDataPacket {
   role: "admin" | "operator" | "sub_admin";
   permissions_json: unknown;
   is_disabled: number;
+  must_change_password: number;
   csrf_hash: string;
   expires_at: string;
   revoked_at: string | null;
@@ -30,7 +31,13 @@ function parseCookie(header: string | undefined, name: string): string | null {
   return null;
 }
 
-export function authenticate(config: AppConfig) {
+/**
+ * Authenticates the session cookie against its database session.
+ * @param {AppConfig} config Database and JWT configuration.
+ * @param {{allowPasswordChangeRequired?: boolean}} [options] Set true only on routes a user with a required password change may still call (session, logout, password change).
+ * @returns {import("express").RequestHandler} Sends 401 for invalid sessions and 403 password_change_required while a change is pending.
+ */
+export function authenticate(config: AppConfig, options: { allowPasswordChangeRequired?: boolean } = {}) {
   return async (request: Request, response: Response, next: NextFunction): Promise<void> => {
     try {
       const token = parseCookie(request.headers.cookie, sessionCookieName(config));
@@ -51,7 +58,7 @@ export function authenticate(config: AppConfig) {
            u.id AS user_internal_id,
            u.public_id AS user_public_id,
            u.email,
-           u.role, u.permissions_json, u.is_disabled
+           u.role, u.permissions_json, u.is_disabled, u.must_change_password
          FROM user_sessions s
          INNER JOIN internal_users u ON u.id = s.user_id
          WHERE s.public_id = ? AND s.is_delete = 0 AND u.is_delete = 0
@@ -76,7 +83,8 @@ export function authenticate(config: AppConfig) {
           id: session.user_public_id,
           email: session.email,
           role: session.role,
-          permissions: readPermissions(session.permissions_json)
+          permissions: readPermissions(session.permissions_json),
+          must_change_password: Number(session.must_change_password) === 1
         },
         userInternalId: session.user_internal_id,
         sessionId: session.session_public_id,
@@ -111,6 +119,10 @@ export function authenticate(config: AppConfig) {
           renewed,
           claims.remember_session ? remainingSessionSeconds : undefined
         );
+      }
+
+      if (request.auth.user.must_change_password && !options.allowPasswordChangeRequired) {
+        throw new AppError(403, "password_change_required", "Change your password to continue.");
       }
 
       next();

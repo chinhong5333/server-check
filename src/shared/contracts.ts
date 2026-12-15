@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { permissionsSchema, type Permission } from "./permissions.js";
+import { DEFAULT_SECURITY_CHECKS, securityChecksSchema, securityReportSchema, type AgentSecuritySummary, type SecurityChecks } from "./security.js";
 
 export interface CapacitySnapshot {
   used_bytes: number;
@@ -24,6 +25,15 @@ export const createAdminBodySchema = z.object({
   current_password: z.string().min(1).max(1024),
   role: z.enum(["admin", "sub_admin"]).default("admin"),
   permissions: permissionsSchema.default([])
+}).strict();
+
+export const resetMemberPasswordBodySchema = z.object({
+  temporary_password: accountPasswordSchema,
+  current_password: z.string().min(1).max(1024)
+}).strict();
+
+export const requirePasswordChangeBodySchema = z.object({
+  current_password: z.string().min(1).max(1024)
 }).strict();
 
 export const sortProjectsBodySchema = z.object({
@@ -151,11 +161,14 @@ export const generateAgentScriptBodySchema = z
     message: "health_api_url is required when checks.middleware_api is enabled.", path: ["health_api_url"]
   });
 export const createAgentInstallationBodySchema = z
-  .object({ ...agentEditableShape, ...scriptConfigurationShape }).strict().refine(validScriptConfiguration, {
+  .object({ ...agentEditableShape, ...scriptConfigurationShape, security_checks: securityChecksSchema.default(DEFAULT_SECURITY_CHECKS) }).strict().refine(validScriptConfiguration, {
     message: "health_api_url is required when checks.middleware_api is enabled.", path: ["health_api_url"]
   });
 // checks: optional on update; omission keeps the saved selection. Turning a check off needs no new script.
-export const updateAgentBodySchema = z.object({ ...agentEditableShape, checks: agentChecksSchema.optional() }).strict();
+// security_checks: optional on update; omission keeps the saved switches. They need no new script either.
+export const updateAgentBodySchema = z.object({
+  ...agentEditableShape, checks: agentChecksSchema.optional(), security_checks: securityChecksSchema.optional()
+}).strict();
 export type AgentEditableInput = z.infer<typeof updateAgentBodySchema>;
 
 /** Bulk check change: each listed agent gets exactly its own apache/nginx/middleware_api values. */
@@ -285,7 +298,9 @@ export const telemetryPayloadSchema = z
     metrics: hostMetricsSchema,
     filesystems: z.array(filesystemMetricSchema).max(32),
     top_processes: z.array(processMetricSchema).max(MAX_TOP_PROCESSES),
-    service_checks: serviceCheckSchema
+    service_checks: serviceCheckSchema,
+    // Rolling-upgrade compatibility: agents before 1.6 do not report security.
+    security: securityReportSchema.nullable().optional().default(null)
   })
   .strict();
 
@@ -303,6 +318,8 @@ export interface AuthenticatedUser {
   email: string;
   role: InternalRole;
   permissions?: Permission[];
+  /** True until the user sets a new password; every other API returns 403 password_change_required meanwhile. */
+  must_change_password: boolean;
 }
 
 export interface SessionResponse {
@@ -393,6 +410,10 @@ export interface AgentSummary {
   health_api_url: string | null;
   /** Optional during rolling upgrades from the pre-1.3 API. */
   checks?: AgentChecks;
+  /** Which security checks raise alerts; omitted by servers before per-check switches (all on). */
+  security_checks?: SecurityChecks;
+  /** Open security alerts and warnings for the roster; null until agent 1.6.0 reports, absent from older servers. */
+  security?: AgentSecuritySummary | null;
   status: "new" | "healthy" | "warning" | "critical" | "stale";
   probable_cause: string | null;
   last_heartbeat_at: number | null;
@@ -452,6 +473,8 @@ export interface AgentIncidentLog extends IncidentSummary {
 
 export interface TelegramDeliverySummary {
   id: string;
+  /** Public id of the incident this message was queued for (matches AgentIncidentLog.id). */
+  incident_id: string;
   event_type: "opened" | "resolved";
   incident_type: string;
   probable_cause: string;

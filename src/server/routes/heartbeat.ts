@@ -11,6 +11,7 @@ import { lockAgentAlerts } from "../services/alert-queue.js";
 import { observeServerUptime } from "../services/server-uptime.js";
 import { applyConfiguredChecks, readAgentChecks } from "../services/check-configuration.js";
 import { skipExcessProcessMemory } from "../services/process-telemetry.js";
+import { processSecurityReport } from "../services/security.js";
 
 interface AgentPolicyRow extends RowDataPacket {
   id: string;
@@ -101,7 +102,8 @@ export function createHeartbeatRouter(config: AppConfig): Router {
    * @param {number|null} request.body.database_health.long_queries Reported long-query count.
    * @param {number|null} request.body.database_health.db_size_mb Database size reported in MiB-compatible units.
    * @param {object} [request.body.database_health.raw] Exact size-limited `db` object returned by the middleware API.
-   * @param {import("express").Response} response Heartbeat and telemetry acceptance state.
+   * @param {object|null} [request.body.security=null] Security report from agent 1.6.0 or newer (see src/shared/security.ts): hashes, counts, task IDs, login IPs and paths only.
+   * @param {import("express").Response} response Heartbeat and telemetry acceptance state; when a security report was processed it also holds security_challenge, the 64-hex value the agent must answer next run, and security_login_history, true while the server still wants the agent's existing SSH log history.
    * @returns {Promise<void>} Resolves after heartbeat persistence and optional incident evaluation.
    */
   router.post(
@@ -386,13 +388,16 @@ export function createHeartbeatRouter(config: AppConfig): Router {
           ]
         );
 
-        return { duplicate: false };
+        const security = payload.security === null ? null : await processSecurityReport(connection, identity, payload.security, now);
+        return { duplicate: false, security };
       });
 
       response.status(202).json({
         heartbeat_accepted: true,
         telemetry_accepted: true,
-        duplicate: result.duplicate
+        duplicate: result.duplicate,
+        ...("security" in result && result.security
+          ? { security_challenge: result.security.challenge, security_login_history: result.security.wantLoginHistory } : {})
       });
     })
   );

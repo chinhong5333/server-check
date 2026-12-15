@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 interface ResourceState<T> {
   data: T | null;
@@ -23,6 +23,8 @@ export function useApiResource<T>(
   { refreshIntervalMs = 0 }: ResourceOptions = {}
 ): ResourceState<T> {
   const [version, setVersion] = useState(0);
+  /** Which key the shown data belongs to: a reload of the same key keeps it on screen instead of flashing a loader. */
+  const dataKey = useRef<string | null>(null);
   const [state, setState] = useState<Omit<ResourceState<T>, "reload">>({
     data: null,
     status: "loading",
@@ -55,7 +57,7 @@ export function useApiResource<T>(
 
       try {
         const data = await load();
-        if (current) setState({ data, status: "success", error: null, fetchedAt: Date.now(), refreshFailures: 0 });
+        if (current) { dataKey.current = key; setState({ data, status: "success", error: null, fetchedAt: Date.now(), refreshFailures: 0 }); }
       } catch (cause) {
         if (current) {
           const error = cause instanceof Error ? cause : new Error(String(cause));
@@ -81,7 +83,8 @@ export function useApiResource<T>(
     document.addEventListener("visibilitychange", refreshOnReturn);
     window.addEventListener("focus", refreshOnReturn);
 
-    void request(false);
+    // A reload after a change (same key, data already shown) refreshes in place; a new key starts from the loader.
+    void request(dataKey.current === key);
     return () => {
       current = false;
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);

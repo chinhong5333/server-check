@@ -27,9 +27,12 @@ import { getPool, withTransaction } from "../db.js";
 import { AppError, asyncHandler } from "../errors.js";
 import { authenticate, requirePermission } from "../middleware/auth.js";
 import { requireCsrf } from "../middleware/csrf.js";
-import { readAgentChecks } from "../services/check-configuration.js";
+import { readAgentChecks, readSecurityChecks } from "../services/check-configuration.js";
+import { cancelIncidentAlerts } from "../services/alert-queue.js";
+import { SECURITY_EVENT_CHECK, SECURITY_EVENT_TYPES, type SecurityCheckKey } from "../../shared/security.js";
 import { preferredMaintenance, readMaintenanceIndicators } from "../services/maintenance.js";
 import { createAgentCredential, sha256 } from "../security/crypto.js";
+import { scriptBodyForIntegrity } from "../services/security.js";
 import {
   APACHE_AUTO_DETECT_LABEL,
   agentCronEntry,
@@ -69,6 +72,9 @@ interface AgentRow extends RowDataPacket {
   server_name: string;
   health_api_url: string | null;
   check_configuration_json: unknown;
+  security_checks_json: unknown;
+  security_reported: number;
+  ftp_open: number | null;
   status: AgentSummary["status"];
   probable_cause: string | null;
   last_heartbeat_at: string | null;
@@ -99,6 +105,7 @@ interface AgentInternalRow extends RowDataPacket {
   server_name: string;
   health_api_url: string | null;
   check_configuration_json: unknown;
+  security_checks_json: unknown;
   ram_available_threshold_percent: string;
   disk_available_threshold_percent: string;
   load_5_per_core_threshold: string;
@@ -163,7 +170,7 @@ async function findAgent(
   agentPublicId: string
 ): Promise<AgentInternalRow> {
   const [rows] = await getPool(config).execute<AgentInternalRow[]>(
-    `SELECT id, public_id, server_name, health_api_url,
+    `SELECT id, public_id, server_name, health_api_url, security_checks_json,
             ram_available_threshold_percent, disk_available_threshold_percent,
             load_5_per_core_threshold, heartbeat_interval_seconds,
             telegram_alert_cooldown_seconds
@@ -513,11 +520,21 @@ export function createProjectsRouter(config: AppConfig): Router {
       const scriptFilename = `server-check-${slugify(agent.server_name) || agent.public_id.slice(0, 8)}.sh`;
       const scriptPath = defaultAgentScriptPath(scriptFilename);
       const centralApiUrl = new URL("/api/v1/agent/heartbeats", config.publicBaseUrl).toString();
+      const script = generateAgentScript({
+        agentId: agent.public_id,
+        projectName: project.name,
+        agentName: agent.server_name,
+        credential: credential.credential,
+        centralApiUrl,
+        healthApiUrl,
+        healthRequestTimeoutSeconds: DEFAULT_HEALTH_REQUEST_TIMEOUT_SECONDS
+      });
 
       await withTransaction(config, async (connection) => {
         const [result] = await connection.execute<ResultSetHeader>(
           `UPDATE agents
-           SET credential_hash = ?, credential_hint = ?, health_api_url = ?,
+           SET credential_hash = ?, credential_hint = ?, script_body = ?, security_state_json = NULL,
+               last_security_json = NULL, last_security_at = NULL, health_api_url = ?,
                check_configuration_json = ?, last_service_checks_json = NULL,
                health_request_timeout_seconds = ?, status = 'new',
                probable_cause = 'Awaiting first heartbeat after script replacement',
@@ -531,6 +548,7 @@ export function createProjectsRouter(config: AppConfig): Router {
           [
             credential.credentialHash,
             credential.credentialHint,
+            scriptBodyForIntegrity(script),
             healthApiUrl,
             JSON.stringify(body.checks),
             DEFAULT_HEALTH_REQUEST_TIMEOUT_SECONDS,
@@ -580,15 +598,7 @@ export function createProjectsRouter(config: AppConfig): Router {
       const payload: AgentInstallationResponse = {
         agent_id: agent.public_id,
         script_filename: scriptFilename,
-        script: generateAgentScript({
-          agentId: agent.public_id,
-          projectName: project.name,
-          agentName: agent.server_name,
-          credential: credential.credential,
-          centralApiUrl,
-          healthApiUrl,
-          healthRequestTimeoutSeconds: DEFAULT_HEALTH_REQUEST_TIMEOUT_SECONDS
-        }),
+        script,
         crontab_entry: agentCronEntry(scriptPath),
         credential_shown_once: true
       };
@@ -624,7 +634,9 @@ export function createProjectsRouter(config: AppConfig): Router {
       const now = Date.now();
       const project = await findProject(config, request.params.project_id);
       const [rows] = await getPool(config).execute<AgentRow[]>(
-        `SELECT a.id, a.public_id, a.server_name, a.health_api_url, a.check_configuration_json, a.status, a.probable_cause,
+        `SELECT a.id, a.public_id, a.server_name, a.health_api_url, a.check_configuration_json, a.security_checks_json, a.status, a.probable_cause,
+                a.last_security_at IS NOT NULL AS security_reported,
+                JSON_SEARCH(a.last_security_json, 'one', '%:21', NULL, '$.listening_ports') IS NOT NULL AS ftp_open,
                 a.last_heartbeat_at, a.last_metrics_at, a.agent_version,
                 a.last_uptime_seconds, a.last_uptime_received_at, a.last_service_checks_json,
                 a.last_ram_available_percent, a.last_disk_available_percent,
@@ -643,12 +655,30 @@ export function createProjectsRouter(config: AppConfig): Router {
         [project.id]
       );
       const maintenance = await readMaintenanceIndicators(getPool(config), [String(project.id)], now);
+      // Open security alerts per agent and check, for the roster's Security column.
+      const [alertRows] = await getPool(config).execute<RowDataPacket[]>(
+        `SELECT i.agent_id, i.incident_type, COUNT(*) AS open_count FROM incidents i
+         INNER JOIN agents a ON a.id = i.agent_id AND a.project_id = ? AND a.is_delete = 0
+         WHERE i.status = 'open' AND i.is_delete = 0 AND i.incident_type IN (${SECURITY_EVENT_TYPES.map(() => "?").join(", ")})
+         GROUP BY i.agent_id, i.incident_type`, [project.id, ...SECURITY_EVENT_TYPES]);
+      const openAlerts = new Map<string, Partial<Record<SecurityCheckKey, number>>>();
+      for (const alert of alertRows) {
+        const check = SECURITY_EVENT_CHECK[alert.incident_type as keyof typeof SECURITY_EVENT_CHECK];
+        if (!check) continue;
+        const counts = openAlerts.get(String(alert.agent_id)) ?? {};
+        counts[check] = (counts[check] ?? 0) + Number(alert.open_count);
+        openAlerts.set(String(alert.agent_id), counts);
+      }
       const agents: AgentSummary[] = rows.map((row) => ({
         id: row.public_id,
         server_name: row.server_name,
         maintenance: preferredMaintenance(maintenance.inherited.get(String(project.id)) ?? null, maintenance.agents.get(String(row.id)) ?? null),
         health_api_url: row.health_api_url,
         checks: readAgentChecks(row.check_configuration_json),
+        security_checks: readSecurityChecks(row.security_checks_json),
+        security: Number(row.security_reported)
+          ? { open_alerts: openAlerts.get(String(row.id)) ?? {}, warnings: Number(row.ftp_open) ? ["listening_ports"] : [] }
+          : null,
         status: row.status,
         probable_cause: row.probable_cause,
         last_heartbeat_at: numeric(row.last_heartbeat_at),
@@ -759,7 +789,8 @@ export function createProjectsRouter(config: AppConfig): Router {
       await withTransaction(config, async (connection) => {
         const [result] = await connection.execute<ResultSetHeader>(
           `UPDATE agents
-           SET server_name = ?, check_configuration_json = COALESCE(?, check_configuration_json), ram_available_threshold_percent = ?,
+           SET server_name = ?, check_configuration_json = COALESCE(?, check_configuration_json),
+               security_checks_json = COALESCE(?, security_checks_json), ram_available_threshold_percent = ?,
                disk_available_threshold_percent = ?,
                load_5_per_core_threshold = ?, heartbeat_interval_seconds = ?,
                telegram_alert_cooldown_seconds = ?,
@@ -771,6 +802,7 @@ export function createProjectsRouter(config: AppConfig): Router {
           [
             body.server_name,
             body.checks ? JSON.stringify(body.checks) : null,
+            body.security_checks ? JSON.stringify(body.security_checks) : null,
             body.ram_available_threshold_percent,
             body.disk_available_threshold_percent,
             body.load_5_per_core_threshold,
@@ -786,6 +818,22 @@ export function createProjectsRouter(config: AppConfig): Router {
         );
         if (result.affectedRows !== 1) {
           throw new AppError(404, "agent_not_found", "The selected agent no longer exists in this project.");
+        }
+        // A security check turned off closes its open alert: nobody is watching it any more, so it would never be acknowledged.
+        const previousSecurity = readSecurityChecks(agent.security_checks_json);
+        const closedTypes = body.security_checks
+          ? SECURITY_EVENT_TYPES.filter((type) => previousSecurity[SECURITY_EVENT_CHECK[type]] && !body.security_checks![SECURITY_EVENT_CHECK[type]])
+          : [];
+        let closedAlerts = 0;
+        if (closedTypes.length) {
+          const [openRows] = await connection.execute<RowDataPacket[]>(
+            `SELECT id FROM incidents WHERE agent_id = ? AND status = 'open' AND is_delete = 0
+               AND incident_type IN (${closedTypes.map(() => "?").join(", ")}) FOR UPDATE`, [agent.id, ...closedTypes]);
+          for (const incident of openRows) {
+            await connection.execute("UPDATE incidents SET status = 'resolved', resolved_at = ?, updated_at = ? WHERE id = ?", [now, now, incident.id]);
+            await cancelIncidentAlerts(connection, incident.id, now);
+            closedAlerts++;
+          }
         }
         await connection.execute(
           `INSERT INTO audit_events
@@ -807,6 +855,8 @@ export function createProjectsRouter(config: AppConfig): Router {
               telegram_recovery_cooldown_seconds: body.telegram_recovery_cooldown_seconds,
               middleware_failure_threshold: body.middleware_failure_threshold,
               checks: body.checks ?? null,
+              security_checks: body.security_checks ?? null,
+              closed_security_alerts: closedAlerts,
               credential_rotated: false
             }),
             now,
@@ -955,21 +1005,30 @@ export function createProjectsRouter(config: AppConfig): Router {
       const scriptFilename = `server-check-${slugify(body.server_name) || agentPublicId.slice(0, 8)}.sh`;
       const scriptPath = defaultAgentScriptPath(scriptFilename);
       const centralApiUrl = new URL("/api/v1/agent/heartbeats", config.publicBaseUrl).toString();
+      const script = generateAgentScript({
+        agentId: agentPublicId,
+        projectName: project.name,
+        agentName: body.server_name,
+        credential: credential.credential,
+        centralApiUrl,
+        healthApiUrl,
+        healthRequestTimeoutSeconds: DEFAULT_HEALTH_REQUEST_TIMEOUT_SECONDS
+      });
 
       await withTransaction(config, async (connection) => {
         const [result] = await connection.execute<ResultSetHeader>(
           `INSERT INTO agents
-            (public_id, project_id, server_name, health_api_url, check_configuration_json,
+            (public_id, project_id, server_name, health_api_url, check_configuration_json, security_checks_json,
              health_request_timeout_seconds, ram_available_threshold_percent,
              disk_available_threshold_percent, load_5_per_core_threshold,
              heartbeat_interval_seconds, telegram_alert_cooldown_seconds, telegram_recovery_cooldown_seconds, middleware_failure_threshold, apache_service_name,
-             credential_hash, credential_hint, status, probable_cause,
+             credential_hash, credential_hint, script_body, status, probable_cause,
              agent_version, last_heartbeat_at, last_metrics_at, last_validation_error,
              last_ram_available_percent, last_disk_available_percent,
              last_load_5_per_core, last_health_outcome,
              last_health_http_status_code, last_health_latency_ms,
              created_at, updated_at, is_delete)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', 'Awaiting first heartbeat',
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', 'Awaiting first heartbeat',
                    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, 0)`,
           [
             agentPublicId,
@@ -977,6 +1036,7 @@ export function createProjectsRouter(config: AppConfig): Router {
             body.server_name,
             healthApiUrl,
             JSON.stringify(body.checks),
+            JSON.stringify(body.security_checks),
             DEFAULT_HEALTH_REQUEST_TIMEOUT_SECONDS,
             body.ram_available_threshold_percent,
             body.disk_available_threshold_percent,
@@ -988,6 +1048,7 @@ export function createProjectsRouter(config: AppConfig): Router {
             APACHE_AUTO_DETECT_LABEL,
             credential.credentialHash,
             credential.credentialHint,
+            scriptBodyForIntegrity(script),
             now,
             now
           ]
@@ -1021,15 +1082,6 @@ export function createProjectsRouter(config: AppConfig): Router {
         );
       });
 
-      const script = generateAgentScript({
-        agentId: agentPublicId,
-        projectName: project.name,
-        agentName: body.server_name,
-        credential: credential.credential,
-        centralApiUrl,
-        healthApiUrl,
-        healthRequestTimeoutSeconds: DEFAULT_HEALTH_REQUEST_TIMEOUT_SECONDS
-      });
       const payload: AgentInstallationResponse = {
         agent_id: agentPublicId,
         script_filename: scriptFilename,

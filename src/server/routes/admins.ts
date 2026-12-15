@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
-import type { RowDataPacket } from "mysql2/promise";
-import { createAdminBodySchema } from "../../shared/contracts.js";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
+import { createAdminBodySchema, requirePasswordChangeBodySchema, resetMemberPasswordBodySchema } from "../../shared/contracts.js";
 import { permissionsSchema, readPermissions } from "../../shared/permissions.js";
 import type { AppConfig } from "../config.js";
 import { getPool, withTransaction } from "../db.js";
@@ -24,17 +24,17 @@ export function createAdminsRouter(config: AppConfig): Router {
    * GET /api/v1/admins
    * Lists active admins and sub-admins, without password/session information: admins first, then most permissions, then email.
    * @param {import("express").Request} request Body and query must be empty.
-   * @param {import("express").Response} response Array of public id, email, role, permissions, enabled status, and created_at values.
+   * @param {import("express").Response} response Array of public id, email, role, permissions, enabled status, must_change_password, and created_at values.
    * @returns {Promise<void>} Resolves after the administrator list is returned.
    */
   router.get("/", asyncHandler(async (request, response) => {
     z.object({}).strict().parse(request.query);
     z.object({}).strict().parse(request.body ?? {});
     const [rows] = await getPool(config).execute<RowDataPacket[]>(
-      "SELECT public_id, email, role, permissions_json, is_disabled, created_at FROM internal_users WHERE role IN ('admin', 'sub_admin') AND is_delete = 0 ORDER BY email, id"
+      "SELECT public_id, email, role, permissions_json, is_disabled, must_change_password, created_at FROM internal_users WHERE role IN ('admin', 'sub_admin') AND is_delete = 0 ORDER BY email, id"
     );
     response.setHeader("Cache-Control", "no-store");
-    const members = rows.map((row) => ({ id: row.public_id, email: row.email, role: row.role, enabled: Number(row.is_disabled) !== 1, permissions: readPermissions(row.permissions_json), created_at: Number(row.created_at) }));
+    const members = rows.map((row) => ({ id: row.public_id, email: row.email, role: row.role, enabled: Number(row.is_disabled) !== 1, must_change_password: Number(row.must_change_password) === 1, permissions: readPermissions(row.permissions_json), created_at: Number(row.created_at) }));
     // The sort is stable, so members with the same role and permission count keep the query's email order.
     members.sort((left, right) => Number(right.role === "admin") - Number(left.role === "admin") || right.permissions.length - left.permissions.length);
     response.json(members);
@@ -138,6 +138,62 @@ export function createAdminsRouter(config: AppConfig): Router {
         VALUES (?, 'team.status.update', 'internal_user', ?, ?, ?, ?, 0)`,[request.auth!.userInternalId,id,JSON.stringify({enabled:body.enabled}),now,now]);
     });
     response.sendStatus(204);
+  }));
+  /**
+   * POST /api/v1/admins/:user_id/password-reset
+   * Sets a temporary password for another team member and requires them to choose a new one at next sign-in.
+   * @param {import("express").Request} request Full-admin authenticated request with CSRF; query must be empty.
+   * @param {string} request.params.user_id Public UUID of an admin or sub-admin other than the acting admin.
+   * @param {string} request.body.temporary_password Temporary password, 8–128 characters with uppercase, lowercase, a number, and a symbol.
+   * @param {string} request.body.current_password Acting admin's current password, 1–1024 characters.
+   * @param {import("express").Response} response 204 on success; 400 incorrect password or own account; 404 no matching member.
+   * @returns {Promise<void>} Atomically replaces the hash, sets must_change_password, clears lockout, revokes every session, and audits the reset.
+   */
+  router.post("/:user_id/password-reset", requireCsrf, rateLimit({ windowMs: 15 * 60_000, limit: 10,
+    keyGenerator: request => request.auth!.userInternalId, standardHeaders: "draft-8", legacyHeaders: false }),
+  asyncHandler(async (request, response) => {
+    const id = z.string().uuid().parse(request.params.user_id);
+    const body = resetMemberPasswordBodySchema.parse(request.body);
+    z.object({}).strict().parse(request.query);
+    if (id === request.auth!.user.id) throw new AppError(400, "own_account", "Change your own password on the Change Password page.");
+    await withTransaction(config, async connection => {
+      const [actors] = await connection.execute<RowDataPacket[]>("SELECT password_hash FROM internal_users WHERE id = ? AND role = 'admin' AND is_delete = 0 FOR UPDATE", [request.auth!.userInternalId]);
+      if (!actors[0] || !await verifyPassword(body.current_password, actors[0].password_hash)) throw new AppError(400, "incorrect_password", "Your current password is incorrect.");
+      const [targets] = await connection.execute<RowDataPacket[]>("SELECT id FROM internal_users WHERE public_id = ? AND role IN ('admin', 'sub_admin') AND is_delete = 0 FOR UPDATE", [id]);
+      if (!targets[0]) throw new AppError(404, "member_not_found", "The selected team member no longer exists.");
+      const passwordHash = await hashPassword(body.temporary_password);
+      const now = Date.now();
+      await connection.execute("UPDATE internal_users SET password_hash = ?, must_change_password = 1, failed_login_count = 0, locked_until = NULL, updated_at = ? WHERE id = ?", [passwordHash, now, targets[0].id]);
+      await connection.execute("UPDATE user_sessions SET revoked_at = ?, updated_at = ? WHERE user_id = ? AND revoked_at IS NULL", [now, now, targets[0].id]);
+      await connection.execute(`INSERT INTO audit_events (user_id, action, entity_type, entity_id, metadata_json, created_at, updated_at, is_delete)
+        VALUES (?, 'team.password.reset', 'internal_user', ?, '{}', ?, ?, 0)`, [request.auth!.userInternalId, id, now, now]);
+    });
+    response.sendStatus(204);
+  }));
+  /**
+   * POST /api/v1/admins/password-change-requirement
+   * Requires every other active account to choose a new password at next sign-in, and signs them out now.
+   * @param {import("express").Request} request Full-admin authenticated request with CSRF; query must be empty.
+   * @param {string} request.body.current_password Acting admin's current password, 1–1024 characters.
+   * @param {import("express").Response} response 200 with affected_count; 400 incorrect password.
+   * @returns {Promise<void>} Atomically flags every other account, revokes their sessions, and audits the count. The acting admin stays signed in.
+   */
+  router.post("/password-change-requirement", requireCsrf, rateLimit({ windowMs: 15 * 60_000, limit: 5,
+    keyGenerator: request => request.auth!.userInternalId, standardHeaders: "draft-8", legacyHeaders: false }),
+  asyncHandler(async (request, response) => {
+    const body = requirePasswordChangeBodySchema.parse(request.body);
+    z.object({}).strict().parse(request.query);
+    const affectedCount = await withTransaction(config, async connection => {
+      const [actors] = await connection.execute<RowDataPacket[]>("SELECT password_hash FROM internal_users WHERE id = ? AND role = 'admin' AND is_delete = 0 FOR UPDATE", [request.auth!.userInternalId]);
+      if (!actors[0] || !await verifyPassword(body.current_password, actors[0].password_hash)) throw new AppError(400, "incorrect_password", "Your current password is incorrect.");
+      const now = Date.now();
+      const [result] = await connection.execute<ResultSetHeader>("UPDATE internal_users SET must_change_password = 1, updated_at = ? WHERE id <> ? AND is_delete = 0", [now, request.auth!.userInternalId]);
+      await connection.execute("UPDATE user_sessions SET revoked_at = ?, updated_at = ? WHERE user_id <> ? AND revoked_at IS NULL", [now, now, request.auth!.userInternalId]);
+      await connection.execute(`INSERT INTO audit_events (user_id, action, entity_type, entity_id, metadata_json, created_at, updated_at, is_delete)
+        VALUES (?, 'team.password.require_change_all', 'internal_user', 'all_other_accounts', ?, ?, ?, 0)`, [request.auth!.userInternalId, JSON.stringify({ affected_count: result.affectedRows }), now, now]);
+      return result.affectedRows;
+    });
+    response.status(200).json({ affected_count: affectedCount });
   }));
   return router;
 }

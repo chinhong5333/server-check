@@ -1,4 +1,11 @@
 import { agentChecksSchema, DEFAULT_AGENT_CHECKS, type AgentChecks, type TelemetryPayload } from "../../shared/contracts.js";
+import { DEFAULT_SECURITY_CHECKS, securityChecksSchema, type SecurityChecks } from "../../shared/security.js";
+
+/** Reads the saved security switches; NULL (agents from before the switches) means every check is on. */
+export function readSecurityChecks(value: unknown): SecurityChecks {
+  if (value == null) return { ...DEFAULT_SECURITY_CHECKS };
+  return securityChecksSchema.parse(typeof value === "string" ? JSON.parse(value) : value);
+}
 
 /** Reads persisted configuration; NULL identifies an existing pre-1.3 installation. */
 export function readAgentChecks(value: unknown): AgentChecks {

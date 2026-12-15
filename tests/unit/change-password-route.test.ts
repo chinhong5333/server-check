@@ -44,6 +44,7 @@ describe("Password change", () => {
     expect(update).toBeDefined();
     expect(await verifyPassword(newPassword, update![1][0])).toBe(true);
     expect(update![1][0]).not.toBe(newPassword);
+    expect(update![0]).toContain("must_change_password = 0");
     const revoke = execute.mock.calls.find(([sql]) => sql.startsWith("UPDATE user_sessions"));
     expect(revoke?.[0]).toContain("WHERE user_id = ?");
     expect(revoke?.[1][2]).toBe("12");

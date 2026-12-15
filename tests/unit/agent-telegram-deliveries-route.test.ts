@@ -21,7 +21,8 @@ vi.mock("../../src/server/middleware/auth.js", () => ({
       jwtExpiresAt: Date.now() + 60_000
     };
     next();
-  }
+  },
+  requirePermission: () => (_request: Request, _response: Response, next: NextFunction) => next()
 }));
 
 import { errorHandler } from "../../src/server/errors.js";
@@ -72,6 +73,7 @@ describe("agent Telegram delivery log route", () => {
       if (sql.includes("FROM notification_outbox outbox")) {
         return [[{
           id: "41",
+          incident_public_id: "incident-1",
           event_type: "opened",
           incident_type: "heartbeat_missed",
           probable_cause: "Heartbeat overdue",
@@ -93,6 +95,7 @@ describe("agent Telegram delivery log route", () => {
     expect(response.status).toBe(200);
     expect(response.body).toEqual([{
       id: "41",
+      incident_id: "incident-1",
       event_type: "opened",
       incident_type: "heartbeat_missed",
       probable_cause: "Heartbeat overdue",
@@ -105,5 +108,6 @@ describe("agent Telegram delivery log route", () => {
     }]);
     expect(JSON.stringify(response.body)).not.toContain("token");
     expect(JSON.stringify(response.body)).not.toContain("destination");
+    expect(executeMock.mock.calls.find(([sql]) => String(sql).includes("notification_outbox"))?.[0]).toContain("incident.public_id AS incident_public_id");
   });
 });

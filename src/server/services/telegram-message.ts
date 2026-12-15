@@ -29,7 +29,11 @@ const ALERT_TITLES: Record<string, string> = {
   apache_not_installed: "Apache Not Installed", nginx_not_installed: "Nginx Not Installed",
   heartbeat_missed: "Server Not Reporting", awaiting_first_heartbeat: "Waiting For First Report",
   telemetry_missing: "Metrics Missing", telemetry_invalid: "Invalid Metrics Report",
-  [SERVER_RESTART_INCIDENT_TYPE]: "Possible Server Restart"
+  [SERVER_RESTART_INCIDENT_TYPE]: "Possible Server Restart",
+  cloud_assist_task: "Cloud Assistant Command Ran",
+  unknown_login: "Login From New IP", file_changed: "Watched File Changed",
+  listening_ports_changed: "Listening Ports Changed", agent_script_modified: "Agent Script Modified",
+  ftp_open: "FTP Port Open"
 };
 
 const RECOVERY_TITLES: Record<string, string> = {
@@ -39,7 +43,8 @@ const RECOVERY_TITLES: Record<string, string> = {
   apache_unknown: "Apache Status Readable Again", nginx_unknown: "Nginx Status Readable Again",
   apache_not_installed: "Apache Now Detected", nginx_not_installed: "Nginx Now Detected",
   heartbeat_missed: "Server Reporting Again", awaiting_first_heartbeat: "First Report Received",
-  telemetry_missing: "Metrics Valid Again", telemetry_invalid: "Metrics Valid Again"
+  telemetry_missing: "Metrics Valid Again", telemetry_invalid: "Metrics Valid Again",
+  ftp_open: "FTP Port Closed"
 };
 
 const ERROR_CODE_TEXT: Record<string, string> = {
@@ -89,6 +94,7 @@ function duration(ms: number): string {
   return restHours ? `${days} d ${restHours} h` : `${days} d`;
 }
 
+const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 const kv = (label: string, value: string, note = "") => `${label}: <b>${escapeHtml(value)}</b>${note ? ` ${escapeHtml(note)}` : ""}`;
 
 /** Converts stored validation diagnostics into clear Telegram copy without changing the stored error. */
@@ -186,6 +192,47 @@ function alertLines(type: string, details: Record<string, unknown>, context: Tel
       lines.push("Uptime went down, so the server likely restarted. The cause isn’t known.");
       break;
     }
+    case "cloud_assist_task": {
+      const count = num(details.task_count), ids = strings(details.task_ids).slice(-5);
+      if (count !== null) lines.push(kv("Commands", String(count)));
+      if (ids.length) lines.push(kv("Task IDs", ids.join(", ")));
+      lines.push("Someone ran a command as root through Alibaba Cloud Assistant. If it wasn’t your team, disable the AccessKey now.");
+      observed(); break;
+    }
+    case "unknown_login": {
+      const ips = strings(details.ips).slice(0, 5);
+      if (ips.length) lines.push(kv("IP", ips.join(", ")));
+      const unsafe = strings(details.unsafe_ips).slice(0, 5);
+      if (unsafe.length) lines.push(kv("Marked Unsafe", unsafe.join(", ")));
+      lines.push("An SSH login came from an IP this project hasn’t seen before, or one marked unsafe. Open the agent page to mark it safe or unsafe; if you don’t recognise it, block it and rotate keys.");
+      observed(); break;
+    }
+    case "listening_ports_changed": {
+      const added = strings(details.ports_added), removed = strings(details.ports_removed);
+      if (added.length) lines.push(kv("New Ports", added.join(", ")));
+      if (removed.length) lines.push(kv("Closed Ports", removed.join(", ")));
+      lines.push("The set of listening ports changed. A new port nobody on your team opened can be a backdoor.");
+      observed(); break;
+    }
+    case "file_changed": {
+      const changes = Array.isArray(details.changes) ? details.changes as { path?: unknown; changes?: unknown }[] : [];
+      for (const change of changes.slice(0, 3)) {
+        if (typeof change.path === "string") lines.push(kv("File", change.path, `· ${strings(change.changes).join(", ")}`));
+      }
+      const count = num(details.change_count);
+      if (count !== null && count > 3) lines.push(kv("More Files", String(count - 3)));
+      lines.push("A login key, user, sudo rule, cron job, service, preload library or secret file (.env, SSH key) was edited, replaced, added or removed. Confirm the change was yours; if not, remove it and rotate the secrets involved.");
+      observed(); break;
+    }
+    case "agent_script_modified": {
+      const problems = strings(details.problems);
+      if (problems.length) lines.push(kv("Problem", problems[0]!));
+      lines.push("The Server Check agent may have been tampered with. Reinstall it from the portal and check who has root access.");
+      observed(); break;
+    }
+    case "ftp_open":
+      lines.push("Port 21 is listening. FTP sends passwords in plain text; close it unless you really need it.");
+      observed(); break;
     default: {
       const service = serviceName(type);
       const name = typeof details.service_name === "string" ? details.service_name : null;

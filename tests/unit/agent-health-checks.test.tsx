@@ -83,7 +83,7 @@ describe("Agent service health", () => {
       intervalSeconds={120} telemetryStale />);
     expect(screen.getByText("Last Reported Connections")).toBeInTheDocument();
     expect(screen.getAllByText("Last Reported")).toHaveLength(3);
-    expect(screen.queryByText("Active Now")).not.toBeInTheDocument();
+    expect(screen.queryByText("Running Right Now")).not.toBeInTheDocument();
   });
   it("compares each alert threshold with the latest reading", () => {
     render(<AgentHealthChecks checks={{ apache: true, nginx: true, middleware_api: true }} snapshot={snapshot}
@@ -98,7 +98,7 @@ describe("Agent service health", () => {
     expect(within(ram).getByText("Alert When Used ≥ 90.0%")).toBeInTheDocument();
     expect(within(ram).queryByText(/Headroom/)).not.toBeInTheDocument();
     expect(within(screen.getByRole("listitem", { name: "Storage Utilization" })).getByText("Near Limit · 3.0%")).toBeInTheDocument();
-    expect(within(screen.getByRole("listitem", { name: "Load Average (5 Min)" })).getByText("1.50 Per Core × 4 Cores")).toBeInTheDocument();
+    expect(within(screen.getByRole("listitem", { name: "Load Average (5 Min)" })).getByText("Alert When Load ≥ 6.00 · 1.50 Per Core × 4 Cores")).toBeInTheDocument();
     expect(within(screen.getByRole("listitem", { name: "Middleware Failures" })).getByText("Over Limit")).toBeInTheDocument();
   });
   it("shows missing readings and an unmonitored middleware without inventing values", () => {

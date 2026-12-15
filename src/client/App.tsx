@@ -62,6 +62,8 @@ function ProtectedApplication() {
   const location = useLocation();
   if (status === "loading") return <main className="standalone-feedback"><PageSkeleton rows={5} /></main>;
   if (status === "anonymous") return <Navigate to="/login" replace />;
+  // Every other API answers 403 password_change_required until the password is replaced, so skip the shell and its data loads.
+  if (user?.must_change_password) return <main className="standalone-feedback"><AccountPage required /></main>;
   if (!hasPermission(user, "view_projects") && !location.pathname.startsWith("/settings") && location.pathname !== "/account") return <Navigate to="/settings/password" replace />;
 
   return (

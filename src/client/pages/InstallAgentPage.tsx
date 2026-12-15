@@ -1,6 +1,6 @@
 import { hasPermission } from "../../shared/permissions";
-import { ArrowLeft, Eye, KeyRound, Pencil, Plus, Search, Server, ShieldAlert, Trash2, TriangleAlert, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Activity, ArrowLeft, Eye, KeyRound, LockKeyhole, Pencil, Plus, Search, Server, ShieldAlert, Trash2, TriangleAlert, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import {
@@ -13,10 +13,13 @@ import {
 } from "../../shared/contracts";
 import { ApiError, apiFetch } from "../api";
 import { AgentScriptChecks } from "../components/AgentScriptChecks";
-import { AgentForm } from "../components/AgentForm";
+import { AgentSecurityChecks, CheckGroup } from "../components/AgentSecurityChecks";
+import { DEFAULT_SECURITY_CHECKS, type SecurityChecks } from "../../shared/security";
+import { AgentForm, SECTION_ICONS } from "../components/AgentForm";
 import { agentStateCauseText } from "../components/AgentStateDisplay";
 import { StatusBadge } from "../components/StatusBadge";
 import { AgentRosterChecks } from "../components/AgentRosterChecks";
+import { AgentRosterSecurity, openSecurityAlerts } from "../components/AgentRosterSecurity";
 import { AgentActionsMenu } from "../components/AgentActionsMenu";
 import { AgentScriptSetup } from "../components/AgentScriptSetup";
 import { EmptyState, ErrorState, InlineLoader, PageSkeleton } from "../components/Feedback";
@@ -36,16 +39,35 @@ import {
   formatLoadAverage,
   formatRelativeTime,
   utilizationFromAvailable,
-  serverUptimeText
+  serverUptimeText,
+  serverUptimeShortText,
+  formatShortAge,
+  formatShortDate
 } from "../lib/format";
 import { statusClock } from "../lib/status-clock";
 import { useProjects } from "../projects/ProjectProvider";
 import { t } from "../i18n";
 
+/** True once the agent has missed its heartbeat interval. */
+function heartbeatOverdueAt(agent: AgentSummary, asOf: number): boolean {
+  return agent.last_heartbeat_at !== null && asOf >= agent.last_heartbeat_at + agent.heartbeat_interval_seconds * 1000;
+}
+
+/** The status reason under the agent name; on phone cards an overdue agent also shows how long it has been silent. */
+function AgentRosterCause({ agent, fetchedAt }: { agent: AgentSummary; fetchedAt: number | null }) {
+  const cause = agentStateCauseText(agent.status, agent.probable_cause);
+  if (!cause) return null;
+  const asOf = statusClock(fetchedAt);
+  const overdue = heartbeatOverdueAt(agent, asOf) && agent.last_heartbeat_at !== null;
+  return <p className="roster-identity__cause" title={cause}>
+    {overdue ? <Activity className="roster-identity__cause-icon" aria-hidden="true" /> : null}
+    <span>{cause}{overdue && agent.last_heartbeat_at !== null ? <span className="roster-identity__cause-age"> · {formatShortAge(agent.last_heartbeat_at, asOf)}</span> : null}</span>
+  </p>;
+}
+
 function AgentHeartbeatStatus({ agent, fetchedAt }: { agent: AgentSummary; fetchedAt: number | null }) {
   const asOf = statusClock(fetchedAt);
-  const heartbeatOverdue = agent.last_heartbeat_at !== null
-    && asOf >= agent.last_heartbeat_at + agent.heartbeat_interval_seconds * 1000;
+  const heartbeatOverdue = heartbeatOverdueAt(agent, asOf);
   const uptimeStale = agent.uptime_received_at != null
     && asOf >= agent.uptime_received_at + agent.heartbeat_interval_seconds * 1000;
 
@@ -54,12 +76,12 @@ function AgentHeartbeatStatus({ agent, fetchedAt }: { agent: AgentSummary; fetch
   return (
     <div className="agent-report-stack">
       <div className="agent-heartbeat"><small>{t("Last Heartbeat")}</small>
-        <span className="roster-heartbeat-value"><span className={`live-dot live-dot--${live ? "live" : "idle"}`} aria-hidden="true" /><span className="numeric">{formatRelativeTime(agent.last_heartbeat_at, asOf)}</span>
+        <span className={`roster-heartbeat-value${heartbeatOverdue ? " roster-heartbeat-value--overdue" : ""}`}><span className={`live-dot live-dot--${live ? "live" : "idle"}`} aria-hidden="true" /><span className="numeric"><span className="roster-time--long">{formatRelativeTime(agent.last_heartbeat_at, asOf)}</span><span className="roster-time--short">{formatRelativeTime(agent.last_heartbeat_at, asOf, "narrow")}</span></span>
           {heartbeatOverdue ? <span className="roster-overdue"><TriangleAlert aria-hidden="true" />{t("Overdue")}</span> : null}
         </span>
       </div>
       <div><small>{uptimeStale ? t("Last Reported Uptime") : t("Server Uptime")}</small>
-        <span className="numeric">{serverUptimeText(agent.uptime_seconds ?? null)}</span></div>
+        <span className="numeric"><span className="roster-time--long">{serverUptimeText(agent.uptime_seconds ?? null)}</span><span className="roster-time--short">{serverUptimeShortText(agent.uptime_seconds ?? null)}</span></span></div>
     </div>
   );
 }
@@ -67,17 +89,29 @@ function AgentHeartbeatStatus({ agent, fetchedAt }: { agent: AgentSummary; fetch
 function AgentRosterResources({ agent, fetchedAt }: { agent: AgentSummary; fetchedAt: number | null }) {
   const stale = agent.last_metrics_at !== null && (agent.status === "stale"
     || statusClock(fetchedAt) >= agent.last_metrics_at + agent.heartbeat_interval_seconds * 1000);
+  const ram = utilizationFromAvailable(agent.ram_available_percent);
+  const disk = utilizationFromAvailable(agent.disk_available_percent);
+  const loadLimit = agent.load_5_per_core_threshold ?? null;
+  // Every metric gets a bar, as on the approved canvas. RAM and Disk fill by usage with the alert tick at their threshold;
+  // Load fills by load per core against its alert limit; the bar's end is that limit, so it needs no tick.
   const metrics = [
-    { label: t("RAM"), value: utilizationFromAvailable(agent.ram_available_percent), capacity: true },
-    { label: t("Root Disk"), value: utilizationFromAvailable(agent.disk_available_percent), capacity: true },
-    { label: t("Load/Core"), value: agent.load_5_per_core, capacity: false }
+    { label: t("RAM"), value: ram, format: formatPercent, fill: ram, limit: utilizationFromAvailable(agent.ram_available_threshold_percent) },
+    { label: t("Disk"), value: disk, format: formatPercent, fill: disk, limit: utilizationFromAvailable(agent.disk_available_threshold_percent) },
+    { label: t("Load"), value: agent.load_5_per_core, format: formatLoadAverage,
+      fill: agent.load_5_per_core === null || loadLimit === null ? null : agent.load_5_per_core / loadLimit * 100, limit: loadLimit === null ? null : 100 }
   ];
+  /** Over the agent's own alert threshold is critical, within 8% of it a warning. */
+  const level = (value: number, limit: number | null) => limit === null ? "normal" : value >= limit ? "critical" : value >= limit * 0.92 ? "warning" : "normal";
   return <div className={`roster-resources${stale ? " roster-resources--stale" : ""}`}>
-    {metrics.map(metric => <div className="roster-resource" key={metric.label}>
-      <div><span>{metric.label}</span><MetricValue value={metric.value} format={metric.capacity ? formatPercent : formatLoadAverage} /></div>
-      {metric.capacity ? metric.value === null ? <span className="roster-resource__empty" aria-hidden="true" />
-        : <progress max={100} value={Math.min(100, Math.max(0, metric.value))} aria-label={t("{0} Usage For {1}", metric.label, agent.server_name)}
-          data-level={metric.value >= 90 ? "critical" : metric.value >= 70 ? "warning" : "normal"} /> : null}
+    <div className="roster-resources__head"><span>{t("Resources")}</span>
+      {stale && agent.last_metrics_at !== null
+        ? <span className="roster-resources__asof">{t("As Of {0}", formatShortDate(agent.last_metrics_at, statusClock(fetchedAt)))}</span> : null}</div>
+    {metrics.map(metric => <div className="roster-resource" key={metric.label} data-level={metric.fill === null ? undefined : level(metric.fill, metric.limit)}>
+      <div><span>{metric.label}</span><MetricValue value={metric.value} format={metric.format} /></div>
+      {metric.fill === null ? <span className="roster-resource__empty" aria-hidden="true" />
+        : <span className="roster-resource__bar" style={metric.limit === null || metric.limit >= 100 ? undefined : { "--limit": `${Math.min(100, Math.max(0, metric.limit))}%` } as CSSProperties}>
+          <progress max={100} value={Math.min(100, Math.max(0, metric.fill))} aria-label={t("{0} Usage For {1}", metric.label, agent.server_name)}
+            data-level={level(metric.fill, metric.limit)} /></span>}
     </div>)}
     {stale ? <span className="roster-resource-freshness">{t("Last Reported · Stale")}</span> : null}
   </div>;
@@ -85,10 +119,10 @@ function AgentRosterResources({ agent, fetchedAt }: { agent: AgentSummary; fetch
 
 /** Register Agent guided flow; the agent form owns steps 1–3, this page owns step 4 (checks + script). */
 const REGISTRATION_STEPS = [
-  { get title() { return t("Server"); }, get hint() { return t("Name the agent"); } },
-  { get title() { return t("Thresholds"); }, get hint() { return t("Usage that alerts"); } },
-  { get title() { return t("Alert Timing"); }, get hint() { return t("When to alert"); } },
-  { get title() { return t("Health Checks"); }, get hint() { return t("Pick checks, get script"); } }
+  { get title() { return t("Server"); }, get hint() { return t("Name the agent"); }, icon: SECTION_ICONS.server },
+  { get title() { return t("Thresholds"); }, get hint() { return t("Usage that alerts"); }, icon: SECTION_ICONS.resources },
+  { get title() { return t("Alert Timing"); }, get hint() { return t("When to alert"); }, icon: SECTION_ICONS.timing },
+  { get title() { return t("Checks"); }, get hint() { return t("Pick checks, get script"); }, icon: SECTION_ICONS.checks }
 ] as const;
 
 export function InstallAgentPage() {
@@ -126,6 +160,7 @@ export function InstallAgentPage() {
   const [pendingRegistration, setPendingRegistration] = useState<AgentEditableInput | null>(null);
   const [registrationHealthUrl, setRegistrationHealthUrl] = useState("");
   const [registrationChecks, setRegistrationChecks] = useState<AgentChecks>({ ...DEFAULT_AGENT_CHECKS });
+  const [registrationSecurity, setRegistrationSecurity] = useState<SecurityChecks>({ ...DEFAULT_SECURITY_CHECKS });
   const [rotationChecks, setRotationChecks] = useState<AgentChecks>({ ...DEFAULT_AGENT_CHECKS });
   const [editingAgent, setEditingAgent] = useState<AgentSummary | null>(null);
   const [agentPendingRotation, setAgentPendingRotation] = useState<AgentSummary | null>(null);
@@ -246,6 +281,7 @@ export function InstallAgentPage() {
   const prepareAgentScript = (values: AgentEditableInput) => {
     setPendingRegistration(values);
     setRegistrationChecks({ ...DEFAULT_AGENT_CHECKS });
+    setRegistrationSecurity({ ...DEFAULT_SECURITY_CHECKS });
     setRegistrationStep("script");
     setRegistrationHealthUrl("");
     setError(null);
@@ -274,6 +310,7 @@ export function InstallAgentPage() {
             server_name: pendingRegistration.server_name,
             health_api_url: validation.data.health_api_url,
             checks: validation.data.checks,
+            security_checks: registrationSecurity,
             ram_available_threshold_percent: pendingRegistration.ram_available_threshold_percent,
             disk_available_threshold_percent: pendingRegistration.disk_available_threshold_percent,
             load_5_per_core_threshold: pendingRegistration.load_5_per_core_threshold,
@@ -451,12 +488,16 @@ export function InstallAgentPage() {
         </ModalDialog>
   </> : null;
 
-  const registeredAgents = agents.data ?? [];
+  // An open security alert puts an agent under Attention even though its status (server health) stays Healthy,
+  // and such agents sort with the others that need attention.
+  const needsAttention = (agent: AgentSummary) => agent.status !== "healthy" || openSecurityAlerts(agent) > 0;
+  const registeredAgents = [...(agents.data ?? [])].sort((left, right) => Number(needsAttention(right)) - Number(needsAttention(left)));
   const rosterSearch = searchParams.get("agent_search") ?? "";
   const rosterFilter = searchParams.get("agent_filter") ?? "all";
   const visibleAgents = registeredAgents.filter(agent =>
     agent.server_name.toLocaleLowerCase().includes(rosterSearch.trim().toLocaleLowerCase())
-    && (rosterFilter === "attention" ? agent.status !== "healthy" : rosterFilter === "healthy" ? agent.status === "healthy" : true));
+    && (rosterFilter === "attention" ? needsAttention(agent) : rosterFilter === "healthy" ? !needsAttention(agent)
+      : rosterFilter === "maintenance" ? Boolean(agent.maintenance) : true));
   const setRosterQuery = (key: "agent_search" | "agent_filter", value: string) => setSearchParams(previous => {
     const next = new URLSearchParams(previous);
     if (value && !(key === "agent_filter" && value === "all")) next.set(key, value); else next.delete(key);
@@ -522,7 +563,6 @@ export function InstallAgentPage() {
         <div className="section-heading">
           <div>
             <h2 id="register-agent-title">{t("Register Agent")}</h2>
-            <p>{t("The new agent will belong to {0}.", selectedProject.name)}</p>
           </div>
           <button
             className="icon-button"
@@ -540,13 +580,14 @@ export function InstallAgentPage() {
             <X aria-hidden="true" />
           </button>
         </div>
+        <p className="agent-dialog__intro">{t("The new agent will belong to {0}.", selectedProject.name)}</p>
         {registrationStep === "settings" ? (
           <AgentForm
             key="create-agent"
             initialValues={pendingRegistration ?? undefined}
             wizard={{ steps: REGISTRATION_STEPS, initialStep: pendingRegistration ? 2 : 0 }}
             submitting={false}
-            submitLabel={t("Next: Health Checks")}
+            submitLabel={t("Next: Checks")}
             submittingLabel={t("Continuing")}
             error={error}
             onSubmit={prepareAgentScript}
@@ -556,7 +597,9 @@ export function InstallAgentPage() {
             {error ? <div className="form-banner form-banner--error" role="alert">{error}</div> : null}
             <form className="form-grid agent-settings-form agent-settings-form--wizard" onSubmit={(event) => void createAgent(event)} noValidate aria-busy={submitting}>
               <WizardSteps steps={REGISTRATION_STEPS} current={3} label={t("Agent Registration Progress")} variant="bar" />
-              <AgentScriptChecks value={registrationChecks} onChange={setRegistrationChecks} disabled={submitting} />
+              <div className="check-groups field--wide">
+              <CheckGroup id="registration-health-checks" title={t("Health Checks")} Icon={Activity}>
+              <AgentScriptChecks value={registrationChecks} onChange={setRegistrationChecks} disabled={submitting} help={null} />
               {registrationChecks.middleware_api ? <div className="field field--wide">
                 <label htmlFor="registration-health-api-url">{t("Middleware API URL")}</label>
                 <input
@@ -575,6 +618,12 @@ export function InstallAgentPage() {
                 />
                 <span className="field__help">{t("The agent calls this endpoint every minute.")}</span>
               </div> : null}
+              </CheckGroup>
+              <CheckGroup id="registration-security-checks" title={t("Security Checks")} Icon={LockKeyhole}>
+                <AgentSecurityChecks value={registrationSecurity} onChange={setRegistrationSecurity} disabled={submitting}
+                  help={t("All on by default. The agent always sends this data; an unchecked check only stops its alerts.")} />
+              </CheckGroup>
+              </div>
               <div className="agent-settings-actions agent-wizard-actions field--wide">
                 <button className="button button--secondary" type="button" disabled={submitting}
                   onClick={() => { setError(null); setRegistrationStep("settings"); }}><ArrowLeft aria-hidden="true" />{t("Back")}</button>
@@ -626,7 +675,8 @@ export function InstallAgentPage() {
                 telegram_recovery_cooldown_seconds: editingAgent.telegram_recovery_cooldown_seconds,
                 middleware_failure_threshold: editingAgent.middleware_failure_threshold ?? 2
               }}
-              checks={{ initial: editingAgent.checks ?? { ...DEFAULT_AGENT_CHECKS }, middlewareUrlSaved: editingAgent.health_api_url !== null }}
+              checks={{ initial: editingAgent.checks ?? { ...DEFAULT_AGENT_CHECKS }, middlewareUrlSaved: editingAgent.health_api_url !== null,
+                security: editingAgent.security_checks ?? { ...DEFAULT_SECURITY_CHECKS } }}
               submitting={submitting}
               submitLabel={t("Save Changes")}
               submittingLabel={t("Saving Changes")}
@@ -773,11 +823,12 @@ export function InstallAgentPage() {
             <div className="roster-filters" role="group" aria-label={t("Filter Agents By Health")}>
               {[
                 { key: "all", label: t("All"), accessible: t("All Agents"), count: registeredAgents.length },
-                { key: "attention", label: t("Attention"), accessible: t("Agents Needing Attention"), count: registeredAgents.filter(agent => agent.status !== "healthy").length },
-                { key: "healthy", label: t("Healthy"), accessible: t("Healthy Agents"), count: registeredAgents.filter(agent => agent.status === "healthy").length }
+                { key: "attention", label: t("Attention"), accessible: t("Agents Needing Attention"), count: registeredAgents.filter(needsAttention).length },
+                { key: "healthy", label: t("Healthy"), accessible: t("Healthy Agents"), count: registeredAgents.filter(agent => !needsAttention(agent)).length },
+                { key: "maintenance", label: t("Maintenance"), accessible: t("Agents In Maintenance"), count: registeredAgents.filter(agent => Boolean(agent.maintenance)).length }
               ].map(filter => <button key={filter.key} type="button"
                 aria-label={`${filter.accessible} (${filter.count})`}
-                aria-pressed={filter.key === (rosterFilter === "attention" || rosterFilter === "healthy" ? rosterFilter : "all")}
+                aria-pressed={filter.key === (["attention", "healthy", "maintenance"].includes(rosterFilter) ? rosterFilter : "all")}
                 onClick={() => setRosterQuery("agent_filter", filter.key)}>
                 {filter.label}<span className="numeric">{formatCount(filter.count)}</span>
               </button>)}
@@ -790,20 +841,21 @@ export function InstallAgentPage() {
           <div className="table-wrap">
             <table className="data-table agent-roster-table">
               <caption className="visually-hidden">
-                {t("Current status, resource usage, health checks, reported server uptime, heartbeat freshness, and management actions for registered agents.")}
+                {t("Current status, resource usage, health checks, security checks, reported server uptime, heartbeat freshness, and management actions for registered agents.")}
               </caption>
               <thead>
                 <tr>
                   <th scope="col">{t("Agent Name")}</th>
                   <th scope="col">{t("Resource Use")}</th>
                   <th scope="col">{t("Health Checks")}</th>
+                  <th scope="col">{t("Security Checks")}</th>
                   <th scope="col">{t("Activity")}</th>
                   <th scope="col"><span className="visually-hidden">{t("Actions")}</span></th>
                 </tr>
               </thead>
               <tbody>
                 {visibleAgents.map((agent) => (
-                  <tr key={agent.id} className="agent-roster-row" onClick={event => {
+                  <tr key={agent.id} className={`agent-roster-row agent-roster-row--${agent.status}`} onClick={event => {
                     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
                       || (event.target as Element).closest("a, button, input, select, textarea, summary, [popover]")
                       || window.getSelection()?.toString()) return;
@@ -818,7 +870,7 @@ export function InstallAgentPage() {
                           <strong title={agent.server_name}>{agent.server_name}</strong></Link><MaintenanceIcon maintenance={agent.maintenance} /></span>
                         <div className="roster-identity__meta"><StatusBadge status={agent.status} />
                           <span>{agent.agent_version ? `v${agent.agent_version}` : t("Version Pending")}</span></div>
-                        {agentStateCauseText(agent.status, agent.probable_cause) ? <p className="roster-identity__cause" title={agentStateCauseText(agent.status, agent.probable_cause) ?? undefined}>{agentStateCauseText(agent.status, agent.probable_cause)}</p> : null}
+                        <AgentRosterCause agent={agent} fetchedAt={agents.fetchedAt} />
                       </div>
                       </div>
                     </th>
@@ -827,6 +879,9 @@ export function InstallAgentPage() {
                     </td>
                     <td className="roster-checks-cell" data-label={t("Health Checks")}>
                       <AgentRosterChecks agent={agent} fetchedAt={agents.fetchedAt} />
+                    </td>
+                    <td className="roster-security-cell" data-label={t("Security Checks")}>
+                      <AgentRosterSecurity agent={agent} />
                     </td>
                     <td
                       data-label={t("Activity")}
@@ -906,7 +961,7 @@ export function InstallAgentPage() {
                     </td>
                   </tr>
                 ))}
-                {visibleAgents.length === 0 ? <tr className="roster-no-results"><td colSpan={5}>
+                {visibleAgents.length === 0 ? <tr className="roster-no-results"><td colSpan={6}>
                   <Search aria-hidden="true" /><strong>{t("No Matching Agents")}</strong>
                   <p>{t("Try another name or clear the health filter.")}</p>
                   <button className="button button--secondary" type="button" onClick={clearRosterFilters}>{t("Clear Filters")}</button>

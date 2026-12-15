@@ -5,6 +5,7 @@ import { useRef, useState, type FormEvent, type MouseEvent, type ReactNode } fro
 import { useNavigate } from "react-router-dom";
 import { updateProjectBodySchema, type ProjectSummary } from "../../shared/contracts";
 import { ApiError, apiFetch } from "../api";
+import { AgentActionsMenu } from "./AgentActionsMenu";
 import { InlineLoader } from "./Feedback";
 import { HoldConfirmButton } from "./HoldConfirmButton";
 import { ModalDialog } from "./ModalDialog";
@@ -14,6 +15,11 @@ import { t } from "../i18n";
 
 function agentCountFor(project: ProjectSummary): number {
   return project.healthy_agents + project.new_agents + project.warning_agents + project.critical_agents + project.stale_agents;
+}
+
+/** Rename and Delete sit in the ⋯ menu; focus returns to that menu button when their dialogs close. */
+function menuTrigger(item: HTMLButtonElement): HTMLButtonElement {
+  return item.closest(".project-management-actions")?.querySelector<HTMLButtonElement>("[data-agent-actions]") ?? item;
 }
 
 export function ProjectActions({ project, children }: { project: ProjectSummary; children?: ReactNode }) {
@@ -35,7 +41,7 @@ export function ProjectActions({ project, children }: { project: ProjectSummary;
 
 
   const openRenameDialog = (project: ProjectSummary, event: MouseEvent<HTMLButtonElement>) => {
-    renameTriggerRef.current = event.currentTarget;
+    renameTriggerRef.current = menuTrigger(event.currentTarget);
     setProjectPendingRename(project);
     setRenameName(project.name);
     setRenameError(null);
@@ -81,7 +87,7 @@ export function ProjectActions({ project, children }: { project: ProjectSummary;
     project: ProjectSummary,
     event: MouseEvent<HTMLButtonElement>
   ) => {
-    deleteTriggerRef.current = event.currentTarget;
+    deleteTriggerRef.current = menuTrigger(event.currentTarget);
     setProjectPendingDelete(project);
     setDeleteStep(1);
     setConfirmationName("");
@@ -129,17 +135,19 @@ export function ProjectActions({ project, children }: { project: ProjectSummary;
 
   return (
     <div className="project-management-actions">
-      <button className="button button--secondary" type="button"
-        hidden={!hasPermission(user, "edit_project_settings")} aria-haspopup="dialog" aria-controls="rename-project-dialog"
-        aria-label={t("Rename Project")} onClick={(event) => openRenameDialog(project, event)}>
-        <Settings aria-hidden="true" />{" "}{t("Rename")}
-      </button>
       {children}
-      <button className="button button--secondary project-delete-action" type="button"
-        hidden={!hasPermission(user, "delete_projects")} aria-haspopup="dialog" aria-controls="delete-project-dialog"
-        aria-label={t("Delete Project")} onClick={(event) => openDeleteDialog(project, event)}>
-        <Trash2 aria-hidden="true" />{" "}{t("Delete")}
-      </button>
+      {hasPermission(user, "edit_project_settings") || hasPermission(user, "delete_projects") ? <AgentActionsMenu name={project.name}>
+        <button className="button button--secondary" type="button"
+          hidden={!hasPermission(user, "edit_project_settings")} aria-haspopup="dialog" aria-controls="rename-project-dialog"
+          aria-label={t("Rename Project")} onClick={(event) => openRenameDialog(project, event)}>
+          <Settings aria-hidden="true" />{" "}{t("Rename")}
+        </button>
+        <button className="button button--secondary project-delete-action icon-button--danger" type="button"
+          hidden={!hasPermission(user, "delete_projects")} aria-haspopup="dialog" aria-controls="delete-project-dialog"
+          aria-label={t("Delete Project")} onClick={(event) => openDeleteDialog(project, event)}>
+          <Trash2 aria-hidden="true" />{" "}{t("Delete")}
+        </button>
+      </AgentActionsMenu> : null}
       <ModalDialog
         id="rename-project-dialog"
         open={Boolean(projectPendingRename) && hasPermission(user, "edit_project_settings")}

@@ -1,3 +1,5 @@
+import { SECURITY_COLLECT_SH, SECURITY_RESPONSE_SH, SECURITY_SETUP_SH } from "./agent-security-script.js";
+
 export interface AgentScriptInput {
   agentId: string;
   projectName: string;
@@ -8,7 +10,7 @@ export interface AgentScriptInput {
   healthRequestTimeoutSeconds: number;
 }
 
-export const AGENT_VERSION = "1.5.0";
+export const AGENT_VERSION = "1.6.0";
 export const APACHE_AUTO_DETECT_LABEL = "auto-detect";
 
 export function shellSingleQuote(value: string): string {
@@ -52,7 +54,8 @@ const PAYLOAD_TEMPLATE =
   `"database_health":$DB_HEALTH_JSON,` +
   `"metrics":{"cpu_count":$CPU_COUNT,"load_1":$LOAD_1,"load_5":$LOAD_5,"load_15":$LOAD_15,"memory_total_bytes":$MEMORY_TOTAL_BYTES,"memory_available_bytes":$MEMORY_AVAILABLE_BYTES,"swap_total_bytes":$SWAP_TOTAL_BYTES,"swap_free_bytes":$SWAP_FREE_BYTES,"uptime_seconds":$UPTIME_SECONDS},` +
   `"filesystems":$FILESYSTEMS_JSON,"top_processes":$TOP_PROCESSES_JSON,` +
-  `"service_checks":{"apache":{"service_name":"$APACHE_SERVICE_NAME","status":"$APACHE_STATUS"},"nginx":{"service_name":"nginx","status":"$NGINX_STATUS"}}}`;
+  `"service_checks":{"apache":{"service_name":"$APACHE_SERVICE_NAME","status":"$APACHE_STATUS"},"nginx":{"service_name":"nginx","status":"$NGINX_STATUS"}},` +
+  `"security":$SECURITY_JSON}`;
 
 /**
  * Builds the agent script. Since 1.5.0 it runs every check it can (Apache, Nginx, and Middleware API when a URL is set)
@@ -106,7 +109,7 @@ export function generateAgentScript(input: AgentScriptInput): string {
     "  rm -rf \"$LOCK_DIR\" 2>/dev/null || true",
     "}",
     "trap cleanup EXIT INT TERM",
-    "",
+    ...SECURITY_SETUP_SH.split("\n"),
     "json_escape() {",
     "  printf '%s' \"$1\" | awk 'BEGIN { ORS=\"\" } { if (NR > 1) printf \"\\\\n\"; gsub(/\\\\/, \"\\\\\\\\\"); gsub(/\"/, \"\\\\\\\"\"); gsub(/\\r/, \"\\\\r\"); gsub(/\\t/, \"\\\\t\"); printf \"%s\", $0 }'",
     "}",
@@ -306,6 +309,7 @@ export function generateAgentScript(input: AgentScriptInput): string {
     "if [ -n \"$HEALTH_ERROR_CODE\" ]; then ERROR_CODE_JSON=\"\\\"$HEALTH_ERROR_CODE\\\"\"; fi",
     "if [ -n \"$ERROR_MESSAGE\" ]; then ERROR_MESSAGE_JSON=\"\\\"$(json_escape \"$ERROR_MESSAGE\")\\\"\"; fi",
     "",
+    ...SECURITY_COLLECT_SH.split("\n"),
     `PAYLOAD="${PAYLOAD_TEMPLATE.replaceAll('"', '\\"')}"`,
     "",
     "if [ \"$DRY_RUN\" = '1' ]; then",
@@ -313,11 +317,13 @@ export function generateAgentScript(input: AgentScriptInput): string {
     "  exit 0",
     "fi",
     "",
-    "if ! printf '%s' \"$PAYLOAD\" | curl --silent --show-error --fail --max-time 20 --retry 2 --retry-delay 1 --request POST --header 'Content-Type: application/json' --header \"Authorization: Bearer $AGENT_CREDENTIAL\" --data-binary @- \"$CENTRAL_API_URL\" >/dev/null; then",
+    "RESPONSE_FILE=\"$LOCK_DIR/response.json\"",
+    "if ! printf '%s' \"$PAYLOAD\" | curl --silent --show-error --fail --max-time 20 --retry 2 --retry-delay 1 --request POST --header 'Content-Type: application/json' --header \"Authorization: Bearer $AGENT_CREDENTIAL\" --data-binary @- --output \"$RESPONSE_FILE\" \"$CENTRAL_API_URL\"; then",
     "  printf '%s\\n' \"Server Check could not report to the central API.\" >&2",
     "  exit 1",
     "fi",
     "",
+    ...SECURITY_RESPONSE_SH.split("\n"),
     "printf '%s\\n' \"Server Check heartbeat delivered.\"",
     ""
   ];

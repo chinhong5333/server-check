@@ -107,16 +107,12 @@ export function ProjectsPage() {
         id="create-project-dialog"
         open={createOpen && hasPermission(user, "edit_project_settings")}
         labelledBy="create-project-title"
-        describedBy="create-project-description"
         surfaceClassName="agent-dialog__surface form-surface"
         restoreFocusTo={createTriggerRef.current}
       >
         <div className="section-heading">
           <div>
             <h2 id="create-project-title">{t("Create Project")}</h2>
-            <p id="create-project-description">
-              {t("Create one monitoring boundary. Agents can be registered after the project is saved.")}
-            </p>
           </div>
           <button
             className="icon-button"

@@ -12,7 +12,8 @@ const timeFormatter = perLocale(() => new Intl.DateTimeFormat(intlLocale, {
   second: "2-digit"
 }));
 
-function compactDate(value: number): string {
+/** Day, short month and year, such as 10 Dec 2026. */
+export function compactDate(value: number): string {
   if (locale === "zh-CN") return dateFormatter().format(value);
   const parts = dateFormatter().formatToParts(value);
   const day = parts.find((part) => part.type === "day")?.value ?? "--";

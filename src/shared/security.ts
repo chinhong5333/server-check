@@ -1,0 +1,163 @@
+import { z } from "zod";
+
+/**
+ * Security report sent by agent 1.6.0 and newer inside the heartbeat as `security`.
+ * The agent never sends file contents, script text or command output: only hashes, counts, IDs, IPs and paths.
+ */
+const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+const timestampMs = z.number().int().nonnegative();
+const count = z.number().int().nonnegative().max(10_000_000);
+
+const loginIpText = z.string().regex(/^[0-9A-Fa-f:.]{2,45}$/);
+const loginUser = z.string().min(1).max(64);
+
+export const securityReportSchema = z.object({
+  /** Null when the agent cannot read its own file (for example when it is piped into sh). */
+  integrity: z.object({
+    script_sha256: sha256Hex,
+    challenge_response: sha256Hex.nullable()
+  }).strict().nullable(),
+  cloud_assist: z.object({
+    installed: z.boolean(),
+    task_ids: z.array(z.string().regex(/^t-[a-z0-9]{6,40}$/)).max(50),
+    script_line_count: count
+  }).strict(),
+  logins: z.array(z.object({
+    at: timestampMs,
+    ip: loginIpText,
+    user: loginUser,
+    method: z.string().regex(/^[a-z-]{1,40}$/)
+  }).strict()).max(20),
+  /**
+   * Every SSH login IP in the server's existing logs, one row per IP. Sent once, after the server asks for it
+   * (heartbeat response security_login_history: true); null on every other run.
+   */
+  login_history: z.array(z.object({
+    ip: loginIpText,
+    user: loginUser,
+    count,
+    first_at: timestampMs,
+    last_at: timestampMs
+  }).strict()).max(200).nullable(),
+  listening_ports: z.array(z.string().min(1).max(80)).max(64),
+  /**
+   * Watched files with their stat details; the agent never opens them, it only reads inode, size, times, permissions and owner.
+   * system: where backdoors live (SSH login keys, /etc/passwd, sudo rules, cron, systemd units, ld.so.preload), listed every run.
+   * secret: .env, SSH private keys, cloud credentials and similar, found by a search that runs at most once an hour.
+   */
+  watched_files: z.object({
+    /** When the secret file search last ran. */
+    scanned_at: timestampMs.nullable(),
+    files: z.array(z.object({
+      path: z.string().regex(/^\/[^\s"\\]{1,299}$/),
+      group: z.enum(["system", "secret"]),
+      inode: z.string().regex(/^[0-9]{1,20}$/),
+      size_bytes: z.number().int().nonnegative(),
+      modified_at: timestampMs,
+      changed_at: timestampMs,
+      mode: z.string().regex(/^[0-7]{3,4}$/),
+      uid: z.number().int().nonnegative(),
+      gid: z.number().int().nonnegative()
+    }).strict()).max(300)
+  }).strict()
+}).strict();
+export type SecurityReport = z.infer<typeof securityReportSchema>;
+
+/** Security events stay open until a person acknowledges them; they never close on their own. */
+export const SECURITY_EVENT_TYPES = [
+  "cloud_assist_task", "unknown_login", "file_changed", "listening_ports_changed", "agent_script_modified"
+] as const;
+export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[number];
+export function isSecurityEventType(type: string): type is SecurityEventType {
+  return (SECURITY_EVENT_TYPES as readonly string[]).includes(type);
+}
+
+/**
+ * Per-agent switches for the five security checks. Off only stops analysis: the agent still reports and the server
+ * still stores the data and moves its baseline, so turning a check back on never alerts on changes made while it was off.
+ */
+export const securityChecksSchema = z.object({
+  ssh_logins: z.boolean(), watched_files: z.boolean(), listening_ports: z.boolean(), cloud_assist: z.boolean(), agent_self_check: z.boolean()
+}).strict();
+export type SecurityChecks = z.infer<typeof securityChecksSchema>;
+export type SecurityCheckKey = keyof SecurityChecks;
+export const DEFAULT_SECURITY_CHECKS: SecurityChecks = {
+  ssh_logins: true, watched_files: true, listening_ports: true, cloud_assist: true, agent_self_check: true
+};
+/** Roster summary of an agent's security checks; null until agent 1.6.0 or newer reports. */
+export interface AgentSecuritySummary {
+  /** Open (unacknowledged) alerts per check. */
+  open_alerts: Partial<Record<SecurityCheckKey, number>>;
+  /** Checks with a standing warning that is not an alert (FTP port 21 listening). */
+  warnings: SecurityCheckKey[];
+}
+/** The check that raises each security event. */
+export const SECURITY_EVENT_CHECK: Record<SecurityEventType, SecurityCheckKey> = {
+  cloud_assist_task: "cloud_assist", unknown_login: "ssh_logins", file_changed: "watched_files",
+  listening_ports_changed: "listening_ports", agent_script_modified: "agent_self_check"
+};
+
+/** Posture findings behave like ordinary conditions and close when the finding is gone. */
+export const SECURITY_CONDITION_TYPES = ["ftp_open"] as const;
+
+/**
+ * learned: legacy only; older builds saved IPs from the server's logs this way (no alert). New history IPs start unsafe.
+ * new: first seen in a login after monitoring started; every login alerts until someone decides.
+ * safe: confirmed by an admin; no alert. unsafe: the default for IPs from the server's logs (reviewed_at null), or confirmed bad; every login alerts.
+ */
+export const LOGIN_IP_STATUSES = ["learned", "new", "safe", "unsafe"] as const;
+export type LoginIpStatus = (typeof LOGIN_IP_STATUSES)[number];
+export const LOGIN_IP_DECISIONS = ["safe", "unsafe"] as const;
+export type LoginIpDecision = (typeof LOGIN_IP_DECISIONS)[number];
+/** IPs with these statuses never raise a login alert. */
+export function isQuietLoginIpStatus(status: LoginIpStatus | undefined): boolean {
+  return status === "learned" || status === "safe";
+}
+
+/** login_ip_decision: for unknown_login alerts, marks every IP in the alert; null acknowledges without deciding. */
+export const acknowledgeIncidentBodySchema = z.object({ login_ip_decision: z.enum(LOGIN_IP_DECISIONS).nullable() }).strict();
+export const createLoginIpBodySchema = z.object({
+  ip_address: z.string().trim().regex(/^[0-9A-Fa-f:.]{2,45}$/, "Enter a valid IPv4 or IPv6 address."),
+  label: z.string().trim().max(120),
+  status: z.enum(LOGIN_IP_DECISIONS)
+}).strict();
+export const updateLoginIpBodySchema = z.object({ status: z.enum(LOGIN_IP_DECISIONS) }).strict();
+
+export type IntegrityStatus = "verified" | "modified" | "not_tracked" | "not_reported";
+
+/** One SSH login IP known to a project. Shared by every agent in the project. */
+export interface LoginIp {
+  id: string;
+  ip_address: string;
+  status: LoginIpStatus;
+  source: "history" | "login" | "manual";
+  label: string;
+  login_count: number;
+  last_user: string | null;
+  last_server_name: string | null;
+  first_seen_at: number | null;
+  last_seen_at: number | null;
+  reviewed_at: number | null;
+}
+
+/** True while nobody has decided on this IP yet: a new login, a legacy learned IP, or an IP from the server's logs still unsafe by default. */
+export function isUnreviewedLoginIp(ip: Pick<LoginIp, "status" | "reviewed_at">): boolean {
+  return ip.status === "new" || ip.status === "learned" || (ip.status === "unsafe" && ip.reviewed_at === null);
+}
+
+/** GET /api/v1/agents/:agent_id/security */
+export interface AgentSecurityResponse {
+  /** Null until agent 1.6.0 or newer reports. */
+  report: (SecurityReport & { received_at: number }) | null;
+  integrity_status: IntegrityStatus;
+  monitoring_since: number | null;
+  /** Cloud Assistant tasks already in the log when monitoring started. */
+  pre_monitoring_task_count: number;
+  open_events: { id: string; incident_type: SecurityEventType; severity: "warning" | "critical"; probable_cause: string;
+    details: unknown; opened_at: number; updated_at: number }[];
+  /** When this agent's existing SSH logs were learned; null while waiting for the agent to send them. */
+  login_history_learned_at: number | null;
+  login_ips: LoginIp[];
+  /** Which checks raise alerts for this agent; off checks still show their data. */
+  checks: SecurityChecks;
+}

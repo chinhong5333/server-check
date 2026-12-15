@@ -96,6 +96,7 @@ interface IncidentRow extends RowDataPacket {
 
 interface TelegramDeliveryRow extends RowDataPacket {
   id: string;
+  incident_public_id: string;
   event_type: "opened" | "resolved";
   incident_type: string;
   probable_cause: string;
@@ -405,7 +406,7 @@ export function createAgentsRouter(config: AppConfig): Router {
       if (!agent) throw new AppError(404, "agent_not_found", "The selected agent does not exist.");
 
       const [rows] = await getPool(config).execute<TelegramDeliveryRow[]>(
-        `SELECT outbox.id, outbox.event_type, incident.incident_type,
+        `SELECT outbox.id, incident.public_id AS incident_public_id, outbox.event_type, incident.incident_type,
                 incident.probable_cause, outbox.status, outbox.attempt_count,
                 outbox.next_attempt_at, outbox.sent_at, outbox.last_error,
                 outbox.created_at
@@ -419,6 +420,7 @@ export function createAgentsRouter(config: AppConfig): Router {
       );
       const deliveries: TelegramDeliverySummary[] = rows.map((row) => ({
         id: String(row.id),
+        incident_id: row.incident_public_id,
         event_type: row.event_type,
         incident_type: row.incident_type,
         probable_cause: row.probable_cause,

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { CircleAlert, CircleCheck, CircleDashed, CircleX, Clock3, Database, FileJson, X } from "lucide-react";
+import { Activity, CircleAlert, CircleCheck, CircleDashed, CircleX, Clock3, Database, FileJson, HardDrive, Hourglass, PlugZap, TrendingUp, X } from "lucide-react";
 import type { DatabaseHealthSnapshot, LastAliveDatabaseHealth } from "../../shared/contracts";
 import { CopyButton } from "./CopyButton";
 import { ModalDialog } from "./ModalDialog";
@@ -53,9 +53,6 @@ export function AgentDatabaseHealth({ snapshot, lastAlive, stale, monitored, sou
     && shown.connection_max > 0;
   const connectionPercent = connectionCapacity
     ? shown.connection_count! * 100 / shown.connection_max!
-    : null;
-  const availableConnections = connectionCapacity
-    ? Math.max(0, shown.connection_max! - shown.connection_count!)
     : null;
   const status = databaseStatus({ snapshot, stale, monitored, sourceFailing });
 
@@ -120,32 +117,21 @@ export function AgentDatabaseHealth({ snapshot, lastAlive, stale, monitored, sou
     <div className="agent-database-health__body">
       <div className="agent-database-capacity">
         <div className="agent-database-capacity__heading">
-          <div>
-            <span className="agent-database-capacity__label">{historical ? t("Last Reported Connections") : t("Current Connections")}</span>
-            <div className="agent-database-capacity__value">
-              <strong>{count(shown.connection_count)}</strong>
-              <span>/ {count(shown.connection_max)}</span>
-            </div>
+          <span className="agent-database-capacity__label"><PlugZap aria-hidden="true" />{historical ? t("Last Reported Connections") : t("Current Connections")}</span>
+          <div className="agent-database-capacity__value">
+            <strong>{count(shown.connection_count)}</strong>
+            <span>/ {count(shown.connection_max)}</span>
           </div>
-          <span className="agent-database-capacity__percent">
-            {connectionPercent === null ? "--" : `${connectionPercent.toFixed(1)}%`}
-          </span>
         </div>
-        {connectionCapacity ? <progress className="agent-database-capacity__meter"
-          aria-label={t("{0}% of database connection capacity in use", connectionPercent!.toFixed(1))}
-          max={shown.connection_max!} value={shown.connection_count!} /> : null}
         <div className="agent-database-capacity__footer">
           <span>{historical ? t("Last Reported Capacity") : t("Connection Capacity")}</span>
-          <span>{availableConnections === null ? t("Not Reported") : historical
-            ? t("{0} Available at Last Report", count(availableConnections))
-            : t("{0} Available", count(availableConnections))}</span>
         </div>
       </div>
       <dl className="agent-database-health__metrics">
-        <div><dt>{t("Threads Running")}</dt><dd>{count(shown.threads_running)}</dd><span>{historical ? t("Last Reported") : t("Active Now")}</span></div>
-        <div><dt>{t("Peak Connections")}</dt><dd>{count(shown.peak_connections)}</dd><span>{t("Recorded Peak")}</span></div>
-        <div><dt>{t("Long Queries")}</dt><dd>{count(shown.long_queries)}</dd><span>{historical ? t("Last Reported") : shown.long_queries === 0 ? t("None Detected") : t("Reported")}</span></div>
-        <div><dt>{t("Database Size")}</dt><dd>{databaseSize(shown.db_size_mb)}</dd><span>{historical ? t("Last Reported") : t("Current Size")}</span></div>
+        <div><dt><Activity aria-hidden="true" />{t("Threads Running")}</dt><dd>{count(shown.threads_running)}</dd><span>{historical ? t("Last Reported") : t("Running Right Now")}</span></div>
+        <div><dt><TrendingUp aria-hidden="true" />{t("Peak Connections")}</dt><dd>{count(shown.peak_connections)}</dd><span>{t("Highest Recorded")}</span></div>
+        <div><dt><Hourglass aria-hidden="true" />{t("Long Queries")}</dt><dd>{count(shown.long_queries)}</dd><span>{historical ? t("Last Reported") : shown.long_queries === 0 ? t("None Detected") : t("Reported")}</span></div>
+        <div><dt><HardDrive aria-hidden="true" />{t("Database Size")}</dt><dd>{databaseSize(shown.db_size_mb)}</dd><span>{historical ? t("Last Reported") : t("Total Size")}</span></div>
       </dl>
     </div>
     </> : null}

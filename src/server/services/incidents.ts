@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import type { TelemetryPayload } from "../../shared/contracts.js";
+import { isSecurityEventType } from "../../shared/security.js";
 import { queueTelegramNotification, cancelIncidentAlerts, cancelConditionRecoveries } from "./alert-queue.js";
 
 interface AgentPolicy {
@@ -148,6 +149,14 @@ function conditionsForPayload(
     });
   }
 
+  // 4. Posture findings close on their own once they are fixed.
+  const security = payload.security;
+  if (security) {
+    const ftpPorts = security.listening_ports.filter((port) => port.endsWith(":21"));
+    if (ftpPorts.length) conditions.push({ type: "ftp_open", severity: "warning", probableCause: "FTP (port 21) is open",
+      details: { ports: ftpPorts } });
+  }
+
   return conditions;
 }
 
@@ -255,7 +264,8 @@ export async function evaluateTelemetryIncidents(
     await recordAgentCondition(connection, policy, condition, now);
   }
   for (const incident of openRows) {
-    if (incident.incident_type === "heartbeat_missed" || activeTypes.has(incident.incident_type)) {
+    // Security events stay open until someone acknowledges them.
+    if (incident.incident_type === "heartbeat_missed" || isSecurityEventType(incident.incident_type) || activeTypes.has(incident.incident_type)) {
       continue;
     }
     await connection.execute(

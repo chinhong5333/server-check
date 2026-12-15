@@ -9,8 +9,9 @@ import { InlineLoader } from "../components/Feedback";
 import { useToast } from "../components/ToastProvider";
 import { t } from "../i18n";
 
-export function AccountPage() {
-  const { user, restore } = useAuth();
+/** Change Password page. With `required`, it is the only screen a user sees until they replace a reset or flagged password. */
+export function AccountPage({ required = false }: { required?: boolean }) {
+  const { user, restore, logout } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [currentPassword, setCurrentPassword] = useState("");
@@ -46,12 +47,16 @@ export function AccountPage() {
   return (
     <div className="page-stack">
       <div className="settings-page-intro">
-      {hasPermission(user, "view_projects") && <Link className="back-link" to="/projects"><ArrowLeft aria-hidden="true" />{" "}{t("Back To Projects")}</Link>}
+      {!required && hasPermission(user, "view_projects") && <Link className="back-link" to="/projects"><ArrowLeft aria-hidden="true" />{" "}{t("Back To Projects")}</Link>}
       <header className="page-header"><div><h1>{t("Change Password")}</h1><p>{user?.email}</p></div></header>
       </div>
       <section className="form-surface account-password" aria-labelledby="change-password-title">
         <div className="section-heading"><div><h2 id="change-password-title">{t("Change Password")}</h2>
           <p>{t("Changing your password signs you out on every device.")}</p></div></div>
+        {required && <div className="form-banner form-banner--warning" role="note">
+          <strong>{t("Password Change Required")}</strong>
+          <p>{t("An administrator requires you to choose a new password before you continue.")}</p>
+        </div>}
         <form className="form-grid" onSubmit={(event) => void submit(event)}>
           <div className="field field--wide"><label htmlFor="current-password">{t("Current Password")}</label>
             <input id="current-password" type="password" autoComplete="current-password" required maxLength={1024}
@@ -66,8 +71,9 @@ export function AccountPage() {
               aria-describedby={error ? "password-change-error" : undefined}
               value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></div>
           {error ? <p ref={errorRef} tabIndex={-1} id="password-change-error" className="field__help field__help--error field--wide" role="alert">{error}</p> : null}
-          <div className="field--wide"><button className="button button--primary" disabled={pending} type="submit">
-            {pending ? <InlineLoader label={t("Changing Password")} /> : t("Change Password")}</button></div>
+          <div className="field--wide teams-actions"><button className="button button--primary" disabled={pending} type="submit">
+            {pending ? <InlineLoader label={t("Changing Password")} /> : t("Change Password")}</button>
+            {required && <button className="button button--secondary" disabled={pending} type="button" onClick={() => void logout().then(() => navigate("/login", { replace: true }))}>{t("Sign Out")}</button>}</div>
         </form>
       </section>
     </div>

@@ -106,13 +106,15 @@ export function LoginPage() {
                   onChange={(event) => setEmail(event.target.value)}
                   onBlur={() => setTouched((value) => ({ ...value, email: true }))}
                   aria-invalid={emailError ? "true" : undefined}
-                  aria-describedby="email-help"
+                  aria-describedby={emailError ? "email-help" : undefined}
                   placeholder="operator@example.com"
                   autoFocus
                 />
-                <span className={`field__help${emailError ? " field__help--error" : ""}`} id="email-help">
-                  {emailError ?? t("Your internal account email.")}
-                </span>
+                {emailError ? (
+                  <span className="field__help field__help--error" id="email-help">
+                    {emailError}
+                  </span>
+                ) : null}
               </div>
 
               <div className="field">
@@ -127,7 +129,7 @@ export function LoginPage() {
                     onChange={(event) => setPassword(event.target.value)}
                     onBlur={() => setTouched((value) => ({ ...value, password: true }))}
                     aria-invalid={passwordError ? "true" : undefined}
-                    aria-describedby="password-help"
+                    aria-describedby={passwordError ? "password-help" : undefined}
                   />
                   <button
                     className="input-action"
@@ -138,12 +140,11 @@ export function LoginPage() {
                     {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
                   </button>
                 </div>
-                <span
-                  className={`field__help${passwordError ? " field__help--error" : ""}`}
-                  id="password-help"
-                >
-                  {passwordError ?? t("Password managers and paste are supported.")}
-                </span>
+                {passwordError ? (
+                  <span className="field__help field__help--error" id="password-help">
+                    {passwordError}
+                  </span>
+                ) : null}
               </div>
 
               <label className="remember-session" htmlFor="remember-session">
