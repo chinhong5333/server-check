@@ -211,7 +211,7 @@ function alertLines(type: string, details: Record<string, unknown>, context: Tel
       const added = strings(details.ports_added), removed = strings(details.ports_removed);
       if (added.length) lines.push(kv("New Ports", added.join(", ")));
       if (removed.length) lines.push(kv("Closed Ports", removed.join(", ")));
-      lines.push("The set of listening ports changed. A new port nobody on your team opened can be a backdoor.");
+      lines.push("A port that was never open before can now be reached from the network. If nobody on your team opened it, it can be a backdoor.");
       observed(); break;
     }
     case "file_changed": {
@@ -221,13 +221,13 @@ function alertLines(type: string, details: Record<string, unknown>, context: Tel
       }
       const count = num(details.change_count);
       if (count !== null && count > 3) lines.push(kv("More Files", String(count - 3)));
-      lines.push("A login key, user, sudo rule, cron job, service, preload library or secret file (.env, SSH key) was edited, replaced, added or removed. Confirm the change was yours; if not, remove it and rotate the secrets involved.");
+      lines.push("A login key, user, sudo rule, cron job, service, preload library or secret file (SSH key, saved login) was edited, replaced, added or removed. Confirm the change was yours; if not, remove it and rotate the secrets involved.");
       observed(); break;
     }
     case "agent_script_modified": {
       const problems = strings(details.problems);
       if (problems.length) lines.push(kv("Problem", problems[0]!));
-      lines.push("The Server Check agent may have been tampered with. Reinstall it from the portal and check who has root access.");
+      lines.push("The Server Check agent may have been tampered with. If your team edited it, acknowledge the alert to trust it as it is now. If not, reinstall it from the portal and check who has root access.");
       observed(); break;
     }
     case "ftp_open":

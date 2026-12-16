@@ -2,6 +2,7 @@ import { AlertTriangle, CircleX } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { formatDateTime, formatTime, serverUptimeText } from "../lib/format";
 import { statusClock } from "../lib/status-clock";
+import { HEARTBEAT_GRACE_SECONDS } from "../../shared/heartbeat";
 import { heartbeatDuration, heartbeatSummary, statusNotice, type SummaryAgent } from "./AgentHeartbeatSummary";
 import { StatusBadge } from "./StatusBadge";
 import { t } from "../i18n";
@@ -61,8 +62,7 @@ export function AgentStatusOverview({ agent, help, readings, notificationsMuted 
   const asOf = statusClock(fetchedAt, now);
   const summary = heartbeatSummary(agent, asOf);
   const notice = statusNotice(agent, summary);
-  const remaining = summary.deadline === null || summary.overdue ? 0
-    : Math.min(1, (summary.deadline - asOf) / (agent.heartbeat_interval_seconds * 1000));
+  const { remaining } = summary;
   const ringGradientId = `heartbeat-ring-${useId().replace(/[^\w-]/g, "")}`;
   // A later deadline means a new heartbeat arrived. Detected during render, so the refill easing and the
   // "beat" (ripple, centre pop, glow) land in the same frame as the new, fuller arc instead of a jump.
@@ -91,7 +91,7 @@ export function AgentStatusOverview({ agent, help, readings, notificationsMuted 
       {summary.status === "healthy" ? null : <span className={`agent-overview__qualifier${summary.overdue ? " agent-heartbeat-summary__overdue" : ""}`}>{summary.qualifier}</span>}
       <span>{t("Agent Version")}{" "}<strong className="numeric">{agent.agent_version ?? t("Not Reported")}</strong></span>
       <span>{t("Server Uptime")}{" "}<strong className="numeric">{serverUptimeText(agent.uptime_seconds)}</strong></span>
-      <span>{t("Alert If No Heartbeat For")}{" "}<strong>{heartbeatDuration(agent.heartbeat_interval_seconds * 1000)}</strong></span>
+      <span>{t("Alert If No Heartbeat For")}{" "}<strong>{t("{0} + {1} Seconds", heartbeatDuration(agent.heartbeat_interval_seconds * 1000), HEARTBEAT_GRACE_SECONDS)}</strong></span>
       {help}
     </div>
     {notice ? <div className={`agent-overview__notice agent-overview__notice--${notice.tone}`}>

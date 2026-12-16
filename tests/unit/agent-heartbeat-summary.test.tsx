@@ -12,7 +12,7 @@ describe("Merged heartbeat summary", () => {
     render(<AgentHeartbeatSummary agent={{ ...agent, last_heartbeat_at: now - 60000, heartbeat_interval_seconds: 600 }} help={null} />);
     expect(screen.getByText("Last Heartbeat Received")).toBeInTheDocument();
     expect(screen.getByText("Alert If No Heartbeat For")).toBeInTheDocument();
-    expect(screen.getByRole("timer")).toHaveTextContent("9 Minutes 0 Seconds");
+    expect(screen.getByRole("timer")).toHaveTextContent("9 Minutes 30 Seconds");
     expect(screen.queryByText(/If no heartbeat is received for/)).not.toBeInTheDocument();
     expect(screen.queryByText(/This timeout applies only/)).not.toBeInTheDocument();
   });
@@ -23,9 +23,9 @@ describe("Merged heartbeat summary", () => {
     expect(screen.getByText("20 Minutes Ago")).toBeInTheDocument();
     expect(screen.getByText("1 Hour")).toBeInTheDocument();
     expect(screen.getByText("Time Until Marked Overdue")).toBeInTheDocument();
-    expect(screen.getByRole("timer")).toHaveTextContent("40 Minutes 0 Seconds");
+    expect(screen.getByRole("timer")).toHaveTextContent("40 Minutes 30 Seconds");
     act(() => { vi.advanceTimersByTime(1000); });
-    expect(screen.getByRole("timer")).toHaveTextContent("39 Minutes 59 Seconds");
+    expect(screen.getByRole("timer")).toHaveTextContent("40 Minutes 29 Seconds");
   });
   it("uses heartbeat freshness even if newer metrics exist", () => {
     const stale = { ...agent, heartbeat_interval_seconds: 120, last_metrics_at: now };
@@ -34,11 +34,11 @@ describe("Merged heartbeat summary", () => {
     expect(screen.queryByText("Healthy")).not.toBeInTheDocument();
     expect(screen.getByText("Heartbeat Overdue")).toBeInTheDocument();
     expect(screen.getByText("Overdued")).toBeInTheDocument();
-    expect(screen.getByRole("timer")).toHaveTextContent("18 Minutes 0 Seconds");
+    expect(screen.getByRole("timer")).toHaveTextContent("17 Minutes 30 Seconds");
   });
   it("shows last reported OS uptime and never advances it while the sample becomes stale", () => {
     render(<AgentHeartbeatSummary agent={{ ...agent, last_heartbeat_at: now, heartbeat_interval_seconds: 120,
-      uptime_seconds: 90061, uptime_received_at: now - 119000 }} help={null} />);
+      uptime_seconds: 90061, uptime_received_at: now - 149000 }} help={null} />);
     expect(screen.getByRole("article", { name: "Server Uptime" })).toHaveTextContent("1 Day 1 Hour 1 Minute");
     act(() => { vi.advanceTimersByTime(2000); });
     expect(screen.getByRole("article", { name: "Server Uptime" })).toHaveTextContent("Stale");
@@ -50,7 +50,7 @@ describe("Merged heartbeat summary", () => {
     expect(screen.getByText("Awaiting a valid uptime report.")).toBeInTheDocument();
   });
   it("crosses the deadline without a reload and resets when a heartbeat arrives", () => {
-    const timely = { ...agent, last_heartbeat_at: now - 119000, heartbeat_interval_seconds: 120 };
+    const timely = { ...agent, last_heartbeat_at: now - 149000, heartbeat_interval_seconds: 120 };
     const view = render(<AgentHeartbeatSummary agent={timely} help={null} />);
     expect(screen.getByRole("timer")).toHaveTextContent(/^1 Second$/);
     act(() => { vi.advanceTimersByTime(1000); });
@@ -60,7 +60,7 @@ describe("Merged heartbeat summary", () => {
     expect(screen.getByRole("timer")).toHaveTextContent(/^1 Second$/);
     view.rerender(<AgentHeartbeatSummary agent={{ ...timely, last_heartbeat_at: Date.now() }} help={null} />);
     expect(screen.getByText("Receiving Heartbeats")).toBeInTheDocument();
-    expect(screen.getByRole("timer")).toHaveTextContent("2 Minutes 0 Seconds");
+    expect(screen.getByRole("timer")).toHaveTextContent("2 Minutes 30 Seconds");
   });
   it("does not hide a failing health check when the heartbeat is on time", () => {
     render(<AgentHeartbeatSummary agent={{ ...agent, status: "critical", probable_cause: "The middleware API did not return HTTP 200" }} help={null} />);
@@ -126,8 +126,8 @@ describe("Merged heartbeat summary", () => {
     const bar = () => document.querySelector(".agent-heartbeat-summary__countdown")!;
     expect(bar()).toHaveAttribute("aria-hidden", "true");
     expect(bar().className).toBe("agent-heartbeat-summary__countdown");
-    expect(bar().firstElementChild).toHaveStyle({ transform: "scaleX(0.75)" });
-    act(() => { vi.advanceTimersByTime(60000); });
+    expect(bar().firstElementChild).toHaveStyle({ transform: "scaleX(0.8)" });
+    act(() => { vi.advanceTimersByTime(90000); });
     expect(bar()).toHaveClass("agent-heartbeat-summary__countdown--low");
     act(() => { vi.advanceTimersByTime(30000); });
     expect(bar()).toHaveClass("agent-heartbeat-summary__countdown--overdue");

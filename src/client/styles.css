@@ -3885,6 +3885,8 @@ h2, h3 { font-weight: 700; letter-spacing: -0.012em; }
 .agent-roster-surface--inventory .agent-roster-table .agent-roster-check--warning th[scope="row"] { color: var(--color-warning); }
 .agent-roster-surface--inventory .agent-roster-table .agent-roster-check--stale { background: var(--color-paper-3); }
 .agent-roster-surface--inventory .agent-roster-table .agent-roster-check--new { border-style: dashed; }
+/* Not Monitored and Not Installed chips. "tr" is needed to outrank the chip border above. */
+.agent-roster-surface--inventory .agent-roster-table .agent-roster-checks tr:is(.agent-roster-check--off, .agent-roster-check--not-installed) { border-style: dashed; border-color: var(--color-neutral); }
 .agent-roster-surface--inventory .agent-roster-table .agent-roster-check--stale th[scope="row"],
 .agent-roster-surface--inventory .agent-roster-table .agent-roster-check--new th[scope="row"] { color: var(--color-muted); }
 .agent-report-stack small { color: var(--color-muted); font-weight: 500; }
@@ -4940,6 +4942,9 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .agent-service-checks .agent-health-check.agent-health-check--off { border-style: dashed; border-color: var(--color-neutral); }
 .agent-service-checks .agent-health-check.agent-health-check--healthy { border-color: var(--color-success-fill); }
 .agent-service-checks .agent-health-check.agent-health-check--warning { border-color: var(--color-warning-fill); }
+/* Not Installed keeps its orange, with a dashed line. The badge is solid orange, so its line takes the light tint to show. */
+.agent-service-checks .agent-health-check--not-installed { border-style: dashed; }
+.agent-health-check--not-installed > .status { border-style: dashed; border-color: var(--color-warning-surface); }
 .agent-service-checks .agent-health-check.agent-health-check--critical { border-color: var(--color-error-fill); }
 .agent-service-checks .agent-health-check.agent-health-check--stale { border-color: var(--color-neutral); }
 .agent-health-check__title h4 { min-width: 0; margin: 0; font-size: var(--text-base); line-height: 1.25; overflow-wrap: anywhere; }
@@ -4984,32 +4989,42 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .agent-security .agent-health-checks__panels,
 .agent-detail--v2 .agent-security .agent-health-checks__panels { grid-template-columns: minmax(0, 1fr); gap: var(--space-md); }
 @container agent-health-checks (min-width: 64rem) {
-  .agent-security .agent-health-checks__panels,
-  .agent-detail--v2 .agent-security .agent-health-checks__panels { grid-template-columns: minmax(0, 1.9fr) minmax(19rem, 1fr); }
-  /* Side by side, Access never sets the row height: Server Integrity does, and a long IP list scrolls inside its panel. */
-  .agent-security__group--access { contain: size; min-height: 30rem; }
 }
 .agent-security__group { min-width: 0; display: flex; flex-direction: column; gap: var(--space-sm); }
 .agent-security__group > .agent-security__ips { flex: 1; min-height: 0; background: var(--color-surface-raised); border-radius: var(--radius-md); }
 .agent-security__ips .agent-health-panel__identity h4 { font-size: var(--text-sm); font-weight: 700; }
-.agent-security__metric-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-sm); }
 .agent-security__metric { display: flex; align-items: baseline; gap: var(--space-xs); margin: 0; }
 .agent-security__metric strong { color: var(--color-ink); font-family: var(--font-mono); font-size: var(--text-xl); font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
 .agent-security__metric span { color: var(--color-ink-2); font-size: var(--text-sm); font-weight: 600; }
 .agent-security .agent-health-panel__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm); }
 /* Each check is its own panel, like SSH Logins. Never more than 2 columns, so four panels never leave one alone. */
 .agent-security__checks { flex: 1; min-width: 0; display: grid; grid-auto-rows: 1fr; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(16rem, calc((100% - var(--space-sm)) / 2))), 1fr)); gap: var(--space-sm); }
-/* Each check is one light card: icon, name, help and status on one line, then a big number, one detail line and a note. */
+/* Each check is one light tile with the same slots in the same order: icon, name and help; the status pill on its own line;
+   the big number with its label; one detail line; actions pinned to the bottom. Only a check that needs attention gets a coloured border. */
 .agent-security__check {
-  min-width: 0; display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-sm) var(--space-md);
+  min-width: 0; display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-md);
   border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-surface-raised);
 }
-.agent-security__check--warning { border-color: color-mix(in oklch, var(--color-warning) 45%, var(--color-rule)); }
-.agent-security__check--critical { border-color: color-mix(in oklch, var(--color-error) 45%, var(--color-rule)); }
+.agent-security__check--warning { border-color: var(--color-warning-fill); }
+.agent-security__check--critical { border-color: var(--color-error-fill); }
+/* One pill style for every status: tinted surface, thin line, icon. */
+.agent-security__check-status {
+  align-self: flex-start; gap: var(--space-3xs); padding: 0.125rem var(--space-xs); border: var(--rule-thin) solid; border-radius: var(--radius-pill);
+  font-family: var(--font-body); font-weight: 600; box-shadow: none;
+}
+.agent-security__check-status svg { width: 0.8125rem; height: 0.8125rem; }
+.agent-security__check-status.status--healthy { border-color: var(--color-success-line); background: var(--color-success-surface); color: var(--color-success); }
+.agent-security__check-status.status--warning { border-color: var(--color-warning-line); background: var(--color-warning-surface); color: var(--color-warning); }
+.agent-security__check-status.status--critical { border-color: var(--color-error-line); background: var(--color-error-surface); color: var(--color-error); }
+.agent-security__check-status.status--new { border-style: solid; border-color: var(--color-rule); background: var(--color-paper-2); color: var(--color-ink-2); }
+.agent-security__check-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-block-start: auto; }
+.agent-security__check-actions .agent-security__turn-on-button { min-height: 2.25rem; padding-block: 0; border-color: var(--color-accent); color: var(--color-accent-text); font-size: var(--text-sm); }
+.agent-security__check-actions .agent-security__turn-on-button svg { width: 1rem; height: 1rem; }
+@media (hover: hover) and (pointer: fine) { .agent-security__check-actions .agent-security__turn-on-button:hover { background: var(--color-info-surface); } }
+@media (pointer: coarse) { .agent-security__check-actions .button { min-height: 44px; } }
 .agent-security__check-head { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
 .agent-security__check-head h4 { min-width: 0; margin: 0; color: var(--color-ink); font-size: var(--text-sm); font-weight: 700; overflow-wrap: anywhere; }
 .agent-security__check-head .agent-security__hint-toggle { margin-inline-start: 0; }
-.agent-security__check-head > .status { margin-inline-start: auto; }
 .agent-security__check-icon,
 .agent-security__ips .agent-health-panel__identity > svg {
   box-sizing: border-box; flex: none; display: grid; place-items: center; width: 1.875rem; height: 1.875rem; padding: 0.4375rem;
@@ -5017,9 +5032,7 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 }
 .agent-security__check-icon svg { width: 1rem; height: 1rem; }
 .agent-security__metric--muted strong { color: var(--color-muted); }
-/* A reported value gets a bold underline; the "—" placeholder stays plain. */
-.agent-security__metric:not(.agent-security__metric--muted) strong { text-decoration: underline; text-decoration-thickness: 0.125em; text-underline-offset: 0.18em; }
-.agent-security__detail { margin: 0; color: var(--color-ink-2); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.agent-security__detail { margin: 0; color: var(--color-ink-2); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
 .agent-security__detail-bad { color: var(--color-warning); font-weight: 600; }
 .agent-security__help { margin: 0; color: var(--color-ink-2); font-size: var(--text-xs); line-height: 1.5; }
 /* The help toggle stays 28px to look light, but its touch area reaches 44px. */
@@ -5078,50 +5091,42 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .agent-dialog--security-hint .agent-dialog__surface > .section-heading { align-items: center; }
 .agent-dialog__surface > .section-heading > .icon-button { flex: none; }
 .agent-security__notice { margin: var(--space-md) var(--space-md) 0; }
-.agent-security__alerts { align-items: start; }
-.agent-security__alert-list { display: grid; gap: var(--space-xs); margin: var(--space-sm) 0 0; padding: 0; list-style: none; }
+/* Open security alerts: one compact red row each (icon, title and cause, times, actions), about 52px tall.
+   Rows wrap on narrow widths; on a phone the times and actions drop below the title. */
+.agent-security__alerts { grid-column: 1 / -1; margin: var(--space-md) var(--space-md) 0; }
+.agent-security__alert-list { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
 .agent-security__alert-list > li {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-sm);
-  padding: var(--space-sm); border: var(--rule-thin) solid var(--color-error-line); border-radius: var(--radius-md); background: var(--color-surface-raised);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm);
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm);
+  border: var(--rule-thin) solid var(--color-error-line); border-radius: var(--radius-md); background: var(--color-error-surface);
 }
-.agent-security__alert-list > li > div { min-width: 0; flex: 1 1 18rem; }
-.agent-security__alert-list strong { color: var(--color-ink); font-size: var(--text-base); }
-.agent-security__alert-list > li > .button { flex: none; }
+.agent-security__alert-icon { flex: none; width: 1.25rem; height: 1.25rem; color: var(--color-error-solid); }
+.agent-security__alert-text { flex: 1 1 16rem; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-3xs) var(--space-xs); }
+.agent-security__alert-text > strong { color: var(--color-ink); font-size: var(--text-sm); font-weight: 700; }
+.agent-security__alert-text > span { min-width: 0; color: var(--color-ink-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
 /* Opened and Last Seen each stay whole: they sit side by side with a dot, and wrap as units rather than mid-date. */
-.agent-security__alert-times { display: flex; flex-wrap: wrap; column-gap: var(--space-xs); }
+.agent-security__alert-times { flex: none; display: flex; flex-wrap: wrap; column-gap: var(--space-xs); margin: 0 0 0 auto; color: var(--color-muted); font-size: var(--text-xs); }
 .agent-security__alert-times > span { white-space: nowrap; }
 .agent-security__alert-times > span + span::before { content: "·"; margin-inline-end: var(--space-xs); }
-.agent-security__alert-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-xs); }
-/* The actions keep their own width and sit at the row's right edge; on a phone they drop below and share the full width. */
-.agent-security__alert-list > li > .agent-security__alert-actions { flex: none; margin-inline-start: auto; }
-/* Phones: the icon sits beside the title instead of owning a column, so each alert card uses the banner's full width,
-   padding is single rather than nested, and the two actions share one row. */
-@container agent-health-checks (max-width: 36rem) {
-  .agent-security__alerts { margin: var(--space-sm) var(--space-sm) 0; padding: var(--space-sm); gap: var(--space-sm) var(--space-xs); align-items: center; }
-  .agent-security__alerts > div { display: contents; }
-  .agent-security__alerts .agent-health-checks__alert-icon { width: 2rem; height: 2rem; }
-  .agent-security__alerts .agent-health-checks__alert-icon svg { width: 1rem; height: 1rem; }
-  .agent-security__alerts > div > strong { font-size: var(--text-base); }
-  .agent-security__alert-list { grid-column: 1 / -1; margin: 0; }
-  .agent-security__alert-list > li { gap: var(--space-xs); padding: var(--space-sm); }
-  .agent-security__alert-list > li > div { flex-basis: 100%; }
-  .agent-security__alert-list strong { font-size: var(--text-sm); }
-  .agent-security__alert-list p { font-size: var(--text-xs); }
-  .agent-security__alert-list > li > .agent-security__alert-actions { flex: 1 1 100%; flex-wrap: nowrap; }
-  .agent-security__alert-list .agent-security__alert-actions > .button { flex: 1 1 0; min-width: 0; min-height: var(--control-height); padding-inline: var(--space-xs); }
-  .agent-security__alert-times { flex-direction: column; }
-  .agent-security__alert-times > span + span::before { content: none; }
-}
-.agent-security__alert-actions .button { min-height: 2.5rem; padding-block: 0; font-size: var(--text-sm); }
+.agent-security__alert-actions { flex: none; display: flex; align-items: center; gap: var(--space-xs); }
+.agent-security__alert-actions .button { min-height: 2.25rem; padding-block: 0; font-size: var(--text-sm); white-space: nowrap; }
 .agent-security__alert-actions .button svg { width: 1rem; height: 1rem; }
+@container agent-health-checks (max-width: 36rem) {
+  .agent-security__alerts { margin: var(--space-sm) var(--space-sm) 0; }
+  .agent-security__alert-text { flex-basis: calc(100% - 1.25rem - var(--space-sm)); }
+  .agent-security__alert-times { flex: 1 1 100%; flex-direction: column; margin: 0; padding-inline-start: calc(1.25rem + var(--space-sm)); }
+  .agent-security__alert-times > span + span::before { content: none; }
+  .agent-security__alert-actions { flex: 1 1 100%; }
+  .agent-security__alert-actions > .button { flex: 1 1 0; min-width: 0; min-height: var(--control-height); padding-inline: var(--space-xs); }
+}
 /* Acknowledge reads as part of the red alert: red outline and text, filling with the alert tint on hover. */
 .agent-security__ack { border-color: var(--color-error-line); background: var(--color-surface-raised); color: var(--color-error); }
 .agent-security__ack:hover:not(:disabled) { border-color: var(--color-error); background: var(--color-error-surface); color: var(--color-error); }
 .agent-security__ack:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.agent-security__alert-ips { display: flex; flex-wrap: wrap; gap: var(--space-2xs); margin: var(--space-2xs) 0 0; }
+.agent-security__alert-ips { display: inline-flex; flex-wrap: wrap; gap: var(--space-2xs); }
 .agent-security__alert-ips code {
   padding: 0 var(--space-2xs); border: var(--rule-thin) solid var(--color-error-line); border-radius: var(--radius-sm);
-  background: var(--color-surface-raised); color: var(--color-ink); font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 600;
+  background: var(--color-surface-raised); color: var(--color-ink); font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 600;
 }
 /* Load states: loader, failed first load (error) and failed refresh (warning, older results stay visible). */
 .agent-security__state { padding: var(--space-md); }
@@ -5140,7 +5145,6 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 /* SSH Login IPs: grouped by decision; each row carries its own Mark Safe / Mark Unsafe / Remove actions. */
 .agent-security__ips-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); overflow-y: auto; overscroll-behavior: contain; }
 .agent-security__ips-body > * { flex-shrink: 0; }
-.agent-security__ip-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs); }
 .agent-security__ips-body > .field__help { margin: 0; }
 .agent-security__ip-block--safe { padding-block-start: var(--space-sm); border-block-start: var(--rule-thin) solid var(--color-rule); }
 .agent-security__ip-count {
@@ -5190,12 +5194,6 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .agent-security__ip-list > li[aria-busy="true"] { opacity: 0.6; transition: opacity 150ms ease; }
 .agent-security__ip-block { display: grid; gap: var(--space-2xs); }
 .agent-security__ip-heading { display: flex; align-items: center; gap: var(--space-xs); margin: 0; color: var(--color-ink); font-size: var(--text-sm); font-weight: 700; }
-.agent-security__ip-caution {
-  display: flex; align-items: flex-start; gap: var(--space-xs); margin: 0; padding: var(--space-2xs) var(--space-xs);
-  border: var(--rule-thin) solid var(--color-warning); border-radius: var(--radius-md); background: var(--color-warning-surface);
-  color: var(--color-ink-2); font-size: var(--text-xs);
-}
-.agent-security__ip-caution > svg { flex: none; width: 1rem; height: 1rem; margin-block-start: 0.1rem; color: var(--color-warning); }
 .agent-security__ip-empty {
   display: flex; justify-content: center; padding: var(--space-md); text-align: center;
   border: var(--rule-thin) dashed var(--color-rule-strong); border-radius: var(--radius-md);
@@ -5398,20 +5396,21 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 @media (max-width: 29.999rem) { .agent-dialog--stacked .check-group .script-check-options { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .check-group__chevron, button.step-tabs__item { transition: none; } }
 
-/* A security check that is off: dashed border, solid grey pill, dimmed numbers, and an off bar with Turn On.
- * Monitored cards stay plain white, so the two states read apart at a glance. */
-.status--off { border: var(--rule-thin) solid var(--color-muted); background: var(--color-muted); color: var(--color-surface-raised); }
-.agent-security__check--off, .agent-security__group--off .agent-security__ips {
+/* A security check that is off: a dashed border on the card and its pill, dimmed numbers, and Turn On beside its actions.
+ * No grey fill: the dashed line alone sets it apart from monitored cards. */
+.status--off { border: var(--rule-thin) dashed var(--color-neutral); background: transparent; color: var(--color-ink-2); }
+/* Not Monitored and Not Installed: the card gets the same bold dashed border as an off SSH Logins panel or Health Check, and the badge a dashed one. */
+.agent-security__checks > :is(.agent-security__check--off, .agent-security__check--absent) { border: 2px dashed var(--color-neutral); }
+.agent-security__check--absent > .agent-security__check-status.status--new,
+.agent-health-check--off > .status--new { border-style: dashed; border-color: var(--color-neutral); background: transparent; }
+.agent-security__group--off .agent-security__ips {
   border: 2px dashed var(--color-neutral);
   background: var(--color-surface-raised);
 }
-/* A monitored check gets a solid 2px border; an off check a 2px dashed neutral one, the same as Health Checks. */
-.agent-security__check:not(.agent-security__check--off),
+/* SSH Logins: a monitored panel gets a solid 2px border; an off panel a 2px dashed neutral one, the same as Health Checks. */
 .agent-security__group:not(.agent-security__group--off) > .agent-security__ips { border-width: 2px; border-style: solid; }
-.agent-security__check:not(.agent-security__check--off, .agent-security__check--warning, .agent-security__check--critical),
 .agent-security__group:not(.agent-security__group--off) > .agent-security__ips { border-color: color-mix(in oklch, var(--color-rule-strong) 45%, var(--color-rule)); }
-/* Passing checks get the same green border as passing Health Checks; an alerting SSH panel takes its alert colour like the cards. */
-.agent-security__check--healthy:not(.agent-security__check--off),
+/* A passing SSH panel gets the same green border as passing Health Checks; an alerting one takes its alert colour. */
 .agent-security__group.agent-security__group--healthy > .agent-security__ips { border-color: var(--color-success-fill); }
 .agent-security__group.agent-security__group--warning > .agent-security__ips { border-color: color-mix(in oklch, var(--color-warning) 45%, var(--color-rule)); }
 .agent-security__group.agent-security__group--critical > .agent-security__ips { border-color: color-mix(in oklch, var(--color-error) 45%, var(--color-rule)); }
@@ -5419,7 +5418,6 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 .agent-security__check--off .agent-security__check-icon { border-color: var(--color-rule); background: var(--color-paper-3); color: var(--color-muted); }
 .agent-security__check--off .agent-security__metric strong,
 .agent-security__check--off .agent-security__metric span { color: var(--color-muted); }
-.agent-security__check--off .agent-security__metric strong { text-decoration-color: var(--color-rule-strong); }
 .agent-security__off-bar {
   display: flex; align-items: center; gap: var(--space-xs); margin-block-start: auto; padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm);
   border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-surface-raised);
@@ -5656,25 +5654,94 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
   .agent-roster-surface--inventory .agent-roster-table .agent-roster-checks--security th[scope="row"] { overflow: visible; text-overflow: clip; white-space: nowrap; }
 }
 
-/* Security check cards: the status badge always stays on the title row; when space runs out the name wraps instead.
-   On phones the title row gets more room above the content. */
+/* Security check cards: the title row never wraps; a long name wraps inside itself instead. */
 .agent-security__check-head { flex-wrap: nowrap; }
 .agent-security__check-head h4 { flex: 0 1 auto; }
-.agent-security__check-head > .status { flex: none; white-space: nowrap; }
+
+/* SSH Logins at every width: the panel grows with its list and is never a scroll box of its own, so the page
+   always scrolls (a scroll box with overscroll containment swallows swipes and wheel scrolls).
+   Long groups show five IPs (COLLAPSED_IP_ROWS in LoginIpList.tsx) with Show All instead. */
+.agent-security__ips-body { overflow: visible; overscroll-behavior: auto; }
+.agent-security__ip-list[data-collapsed] > li:nth-child(n + 6) { display: none; }
+/* Side by side there is room for ten rows; a list that fits needs no Show All. */
+@container login-ips (min-width: 48rem) {
+  .agent-security__ip-list[data-collapsed] > li:nth-child(n + 6) { display: grid; }
+  .agent-security__ip-list[data-collapsed] > li:nth-child(n + 11) { display: none; }
+  .agent-security__ip-more[data-fits-wide] { display: none; }
+}
+.agent-security__ip-more { display: inline-flex; justify-self: stretch; justify-content: center; gap: var(--space-xs); min-height: 2.75rem; font-size: var(--text-sm); }
+.agent-security__ip-more svg { width: 1rem; height: 1rem; }
+/* After Show All the full list scrolls inside a box as tall as its five collapsed rows (LoginIpList.tsx measures it;
+   the max-height here is only the fallback), so the panel keeps its size. No overscroll containment:
+   at the list's top or bottom the scroll carries on to the page, so it never traps a swipe or the wheel. */
+.agent-security__ip-list[data-expanded] {
+  box-sizing: content-box; max-height: min(22rem, 60vh); overflow-x: hidden; overflow-y: auto; overscroll-behavior: auto; scrollbar-gutter: stable;
+  grid-auto-rows: max-content; border-block-end: var(--rule-thin) solid var(--color-rule);
+}
+.agent-security__ip-list[data-expanded]:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+
+/* Security Checks layout (design D): the four checks on top, four across when wide, and SSH Logins full width below,
+   with Detected and Safe IPs side by side. Add IP Manually sits on the right of the SSH Logins header, before the status. */
+@container agent-health-checks (min-width: 84rem) {
+  .agent-security__checks { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.agent-security__ips-head-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-xs); margin-inline-start: auto; }
+/* Phones: the status stays on the title row like every check card; Add IP Manually takes its own full-width row. */
 @media (max-width: 39.999rem) {
-  .agent-security__check-head { margin-block-end: var(--space-xs); }
+  .agent-security__ips-head-actions { display: contents; }
+  .agent-security__ips-head-actions > .status { order: 1; margin-inline-start: auto; }
+  .agent-security__ips-head-actions > .agent-security__ip-add { order: 2; flex: 1 1 100%; justify-content: center; }
+}
+.agent-security__ips-body { container: login-ips / inline-size; }
+.agent-security__ip-groups { display: grid; gap: var(--space-md); }
+.agent-security__ip-groups > .agent-security__ip-block--safe { order: 1; }
+.agent-security__ip-group { display: grid; gap: var(--space-xs); align-content: start; min-width: 0; }
+@container login-ips (min-width: 48rem) {
+  .agent-security__ip-groups:has(> .agent-security__ip-group + .agent-security__ip-group) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg); }
+  .agent-security__ip-groups > .agent-security__ip-block--safe {
+    order: 0; padding-block-start: 0; border-block-start: 0; padding-inline-end: var(--space-lg); border-inline-end: var(--rule-thin) solid var(--color-rule);
+  }
 }
 
-/* SSH Logins when stacked (phone and tablet): the panel grows with its list, so it must not be a scroll box.
-   A non-scrolling box with overscroll containment swallows touch swipes and the page stops scrolling there.
-   Long groups show five IPs with Show All instead. Side by side on desktop the panel keeps its inner scroll. */
-.agent-security__ip-more { display: none; }
-@container agent-health-checks (max-width: 63.999rem) {
-  .agent-security__ips-body { overflow: visible; overscroll-behavior: auto; }
-  .agent-security__ip-list[data-collapsed] > li:nth-child(n + 6) { display: none; }
-  .agent-security__ip-more { display: inline-flex; justify-self: stretch; justify-content: center; gap: var(--space-xs); min-height: 2.75rem; font-size: var(--text-sm); }
-  .agent-security__ip-more svg { width: 1rem; height: 1rem; }
+/* Acknowledge Alert dialog: the alert being closed on top, then what happens, then the actions on the right. */
+.agent-security__ack-summary {
+  display: flex; align-items: flex-start; gap: var(--space-sm); padding: var(--space-sm) var(--space-md);
+  border: var(--rule-thin) solid var(--color-error-line); border-radius: var(--radius-md); background: var(--color-error-surface);
 }
+.agent-security__ack-icon { flex: none; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-sm); background: var(--color-error-fill); color: #fff; }
+.agent-security__ack-icon svg { width: 1rem; height: 1rem; }
+.agent-security__ack-summary > div { min-width: 0; display: grid; gap: var(--space-3xs); }
+.agent-security__ack-summary strong { color: var(--color-error); font-size: var(--text-base); }
+.agent-security__ack-summary p { margin: 0; color: var(--color-ink); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.agent-security__ack-summary small { color: var(--color-ink-2); font-size: var(--text-xs); }
+.agent-security__ack-actions { justify-content: flex-end; }
+.agent-security__ack-actions .button svg { width: 1rem; height: 1rem; }
+
+/* Each IP list ends with one bottom bar at the bottom of its column: Show All / Show Less, or "All N IPs Shown" when nothing is hidden. */
+.agent-security__ip-group { display: flex; flex-direction: column; }
+.agent-security__ip-group > .agent-security__ip-block { flex: 1 1 auto; display: flex; flex-direction: column; gap: var(--space-2xs); }
+.agent-security__ip-group .agent-security__ip-list { flex: none; }
+.agent-security__ip-more, .agent-security__ip-all { margin-block-start: auto; }
+.agent-security__ip-all {
+  display: flex; align-items: center; justify-content: center; gap: var(--space-xs); min-height: 2.75rem; margin-block-end: 0;
+  border: var(--rule-thin) dashed var(--color-rule); border-radius: var(--radius-md); color: var(--color-muted); font-size: var(--text-sm);
+}
+.agent-security__ip-all svg { width: 1rem; height: 1rem; }
+.agent-security__ip-all[data-narrow-hidden] { display: none; }
+@container login-ips (min-width: 48rem) {
+  .agent-security__ip-all[data-narrow-hidden][data-fits-wide] { display: flex; }
+}
+
+/* Last Login strip (design A): everything together on the left, in a soft grey band. */
+.agent-security__ip-last {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-sm); margin: 0; padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-md); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-sm);
+}
+.agent-security__ip-last-label, .agent-security__ip-last-user { display: inline-flex; align-items: center; gap: var(--space-3xs); }
+.agent-security__ip-last-label { color: var(--color-muted); font-size: var(--text-xs); font-weight: 700; }
+.agent-security__ip-last svg { flex: none; width: 0.875rem; height: 0.875rem; }
+.agent-security__ip-last code { color: var(--color-ink); font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 600; }
+.agent-security__ip-last-time strong { color: var(--color-ink); font-weight: 700; }
 
 /* A metric near or over its alert limit also colours its value, as on the canvas; normal values stay ink. */
 .roster-resource[data-level="warning"] .numeric { color: var(--color-warning); }

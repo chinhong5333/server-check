@@ -14,7 +14,7 @@ import { AppError, asyncHandler } from "../errors.js";
 import { authenticate, requirePermission } from "../middleware/auth.js";
 import { requireCsrf } from "../middleware/csrf.js";
 import { cancelIncidentAlerts, lockAgentAlerts } from "../services/alert-queue.js";
-import { normalizeIp, readSecurityState } from "../services/security.js";
+import { acceptCurrentScript, normalizeIp, readSecurityState } from "../services/security.js";
 
 const emptyQuerySchema = z.object({}).strict();
 const json = (value: unknown): unknown => {
@@ -134,7 +134,7 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
 
   /**
    * POST /api/v1/agents/:agent_id/incidents/:incident_id/acknowledge
-   * Closes one open security event. Security events never close on their own.
+   * Closes one open security event. Security events never close on their own. For agent_script_modified it also trusts the installed script as last reported.
    * Authorization: full admin or a sub-admin with view_projects and edit_agent_settings; CSRF required.
    * @param {"safe"|"unsafe"|null} request.body.login_ip_decision For unknown_login events, marks every IP in the alert safe or unsafe
    *   for all servers in the project; null closes the alert without deciding (the next login from those IPs alerts again).
@@ -164,6 +164,15 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
           `UPDATE incidents SET status = 'resolved', resolved_at = ?, acknowledged_at = ?, acknowledged_by = ?, updated_at = ? WHERE id = ?`,
           [now, now, userId, now, incident.id]);
         await cancelIncidentAlerts(connection, incident.id, now);
+        // Acknowledging trusts the script as it is now; without this the same difference would alert again on every report.
+        if (incident.incident_type === "agent_script_modified") {
+          const [stored] = await connection.execute<RowDataPacket[]>(
+            "SELECT script_body, last_security_json, security_state_json FROM agents WHERE id = ? FOR UPDATE", [agent.id]);
+          const lastReport = securityReportSchema.safeParse(json(stored[0]?.last_security_json ?? null));
+          const accepted = acceptCurrentScript(readSecurityState(stored[0]?.security_state_json ?? null),
+            lastReport.success ? lastReport.data.integrity : null, stored[0]?.script_body == null ? null : String(stored[0].script_body));
+          await connection.execute("UPDATE agents SET security_state_json = ?, updated_at = ? WHERE id = ?", [JSON.stringify(accepted), now, agent.id]);
+        }
 
         const ips: string[] = [];
         if (body.login_ip_decision !== null && incident.incident_type === "unknown_login") {

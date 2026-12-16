@@ -1,6 +1,7 @@
 import { AlertTriangle, BellRing, CircleX, Clock3, RadioTower, Timer } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { AgentHealthSnapshot, AgentSummary } from "../../shared/contracts";
+import { HEARTBEAT_GRACE_SECONDS, heartbeatDeadline, isHeartbeatOverdue } from "../../shared/heartbeat";
 import { durationLabel, formatDateTime, formatLatency, serverUptimeText } from "../lib/format";
 import { agentStateCause } from "./AgentStateDisplay";
 import { StatusBadge } from "./StatusBadge";
@@ -38,7 +39,7 @@ export function heartbeatDuration(milliseconds: number, roundUp = false): string
 
 export function heartbeatSummary(agent: SummaryAgent, now: number) {
   const received = agent.last_heartbeat_at;
-  const deadline = received === null ? null : received + agent.heartbeat_interval_seconds * 1000;
+  const deadline = received === null ? null : heartbeatDeadline(received, agent.heartbeat_interval_seconds);
   const overdue = deadline !== null && now >= deadline;
   const status = overdue ? "critical" : received === null && agent.status === "healthy" ? "new" : agent.status;
   const qualifier = overdue ? t("Heartbeat Overdue") : received === null
@@ -46,6 +47,8 @@ export function heartbeatSummary(agent: SummaryAgent, now: number) {
     : status === "stale" ? t("Telemetry Is Stale") : t("Requires Attention");
   const cause = status === "new" ? null : agentStateCause(overdue ? agent.status : status, agent.probable_cause);
   return { received, deadline, overdue, status, qualifier,
+    // Share of the heartbeat window left before the agent is marked overdue, for the countdown bar and ring.
+    remaining: received === null || deadline === null || overdue ? 0 : Math.min(1, (deadline - now) / (deadline - received)),
     cause: overdue && cause?.toLowerCase() === "heartbeat overdue" ? null : cause,
     elapsed: received === null ? t("Never") : t("{0} Ago", heartbeatDuration(Math.max(0, now - received))),
     timing: deadline === null ? null : heartbeatCountdown(Math.abs(deadline - now), !overdue) };
@@ -119,11 +122,9 @@ export function AgentHeartbeatSummary({ agent, help, notificationsMuted = false,
   const asOf = statusClock(fetchedAt, now);
   const summary = heartbeatSummary(agent, asOf);
   const uptimeReceived = agent.uptime_received_at ?? null;
-  const uptimeStale = uptimeReceived !== null && asOf >= uptimeReceived + agent.heartbeat_interval_seconds * 1000;
+  const uptimeStale = uptimeReceived !== null && isHeartbeatOverdue(asOf, uptimeReceived, agent.heartbeat_interval_seconds);
   const notice = statusNotice(agent, summary);
-  // Share of the heartbeat window left before the agent is marked overdue, for the countdown bar.
-  const remaining = summary.deadline === null || summary.overdue ? 0
-    : Math.min(1, (summary.deadline - asOf) / (agent.heartbeat_interval_seconds * 1000));
+  const { remaining } = summary;
   const delivery = notificationsMuted ? t("TG Muted During Maintenance") : notice?.delivery;
   const statusAnnouncement = [summary.status, summary.qualifier, notice?.title, notice?.message, delivery]
     .filter(Boolean).join(". ");
@@ -170,7 +171,7 @@ export function AgentHeartbeatSummary({ agent, help, notificationsMuted = false,
           <div>
             <span className="agent-heartbeat-summary__metric-label">{t("Alert If No Heartbeat For")}</span>
             <strong className="agent-heartbeat-summary__metric-value">{heartbeatDuration(agent.heartbeat_interval_seconds * 1000)}</strong>
-            <p>{t("The agent is marked overdue after this period.")}</p>
+            <p>{t("The agent is marked overdue {0} seconds after this period.", HEARTBEAT_GRACE_SECONDS)}</p>
           </div>
         </article>
         <article className={`agent-heartbeat-summary__metric agent-heartbeat-summary__metric--deadline${summary.overdue ? " agent-heartbeat-summary__metric--overdue" : ""}`}

@@ -34,7 +34,7 @@ export function AgentRosterSecurity({ agent }: { agent: AgentSummary }) {
   });
   return <div className="roster-security">
     <table className="agent-roster-checks agent-roster-checks--security" aria-label={t("Security Checks For {0}", agent.server_name)}>
-      <tbody>{items.map((item) => <tr key={item.key} className={`agent-roster-check agent-roster-check--${item.tone}`}>
+      <tbody>{items.map((item) => <tr key={item.key} className={`agent-roster-check agent-roster-check--${item.tone}${checks[item.key] ? "" : " agent-roster-check--off"}`}>
         <th scope="row" aria-label={t(item.name)} title={t(item.name)}>{t(item.short)}</th>
         <td><span><item.Icon aria-hidden="true" />{item.label}</span></td>
       </tr>)}</tbody>

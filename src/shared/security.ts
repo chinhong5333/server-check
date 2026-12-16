@@ -102,8 +102,9 @@ export const SECURITY_CONDITION_TYPES = ["ftp_open"] as const;
 
 /**
  * learned: legacy only; older builds saved IPs from the server's logs this way (no alert). New history IPs start unsafe.
- * new: first seen in a login after monitoring started; every login alerts until someone decides.
- * safe: confirmed by an admin; no alert. unsafe: the default for IPs from the server's logs (reviewed_at null), or confirmed bad; every login alerts.
+ * new: first seen in a login after monitoring started; alerts once, then stays quiet while that alert is open.
+ * safe: confirmed by an admin; no alert. unsafe: the default for IPs from the server's logs (reviewed_at null), which alert once like new;
+ * or confirmed bad by an admin, where every login alerts.
  */
 export const LOGIN_IP_STATUSES = ["learned", "new", "safe", "unsafe"] as const;
 export type LoginIpStatus = (typeof LOGIN_IP_STATUSES)[number];
@@ -123,7 +124,11 @@ export const createLoginIpBodySchema = z.object({
 }).strict();
 export const updateLoginIpBodySchema = z.object({ status: z.enum(LOGIN_IP_DECISIONS) }).strict();
 
-export type IntegrityStatus = "verified" | "modified" | "not_tracked" | "not_reported";
+/**
+ * verified: the installed script is the generated copy. accepted: it differs, but has not changed since the first report or
+ * since an admin acknowledged it. modified: it changed after that.
+ */
+export type IntegrityStatus = "verified" | "accepted" | "modified" | "not_tracked" | "not_reported";
 
 /** One SSH login IP known to a project. Shared by every agent in the project. */
 export interface LoginIp {

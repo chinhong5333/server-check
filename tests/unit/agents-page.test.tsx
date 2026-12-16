@@ -385,7 +385,7 @@ describe("project-scoped agents page", () => {
   });
 
   it("warns when the last heartbeat exceeds the agent interval", async () => {
-    vi.spyOn(Date, "now").mockReturnValue((agents[0].last_heartbeat_at ?? 0) + 121_000);
+    vi.spyOn(Date, "now").mockReturnValue((agents[0].last_heartbeat_at ?? 0) + 151_000);
     apiFetchMock.mockResolvedValue([
       {
         ...agents[0],

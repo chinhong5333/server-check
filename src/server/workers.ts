@@ -3,7 +3,7 @@ import type { Logger } from "pino";
 import type { AppConfig } from "./config.js";
 import { getPool, withTransaction } from "./db.js";
 import { decryptPlatformTelegramBotToken } from "./security/telegram-secrets.js";
-import { heartbeatDeadline, isHeartbeatOverdue } from "./services/heartbeat-deadline.js";
+import { heartbeatDeadline, isHeartbeatOverdue } from "../shared/heartbeat.js";
 import { sendTelegramMessage, TelegramDeliveryError } from "./services/telegram.js";
 import { lockTelegramDelivery, TELEGRAM_MIN_DELIVERY_GAP_MS } from "./services/telegram-delivery-state.js";
 import { lockAgentAlerts } from "./services/alert-queue.js";

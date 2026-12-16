@@ -6,7 +6,10 @@ import { describe, expect, it } from "vitest";
 import { telemetryPayloadSchema } from "../../src/shared/contracts.js";
 import { DEFAULT_SECURITY_CHECKS, type LoginIpStatus, type SecurityReport } from "../../src/shared/security.js";
 import { generateAgentScript } from "../../src/server/services/agent-script.js";
-import { alertingEvents, compareWatchedFiles, evaluateSecurityReport, readSecurityState, scriptBodyForIntegrity, type SecurityState } from "../../src/server/services/security.js";
+import {
+  acceptCurrentScript, alertingEvents, compareWatchedFiles, CONFIRM_REPORTS, evaluateSecurityReport, readSecurityState, scriptBodyForIntegrity,
+  type SecurityEvaluation, type SecurityState
+} from "../../src/server/services/security.js";
 import { sha256 } from "../../src/server/security/crypto.js";
 
 const NOW = 1_800_000_000_000;
@@ -33,6 +36,16 @@ function report(overrides: Partial<SecurityReport> = {}): SecurityReport {
 /** Runs the first (baseline) report, then returns the state the second report is compared with. */
 function baseline(first = report()): SecurityState {
   return evaluateSecurityReport(readSecurityState(null), first, SCRIPT_BODY, noIps, NOW - 60_000, "0".repeat(64)).state;
+}
+
+/** Sends the same report several times in a row and returns the last result plus every event raised on the way. */
+function repeat(state: SecurityState, next: SecurityReport, times = CONFIRM_REPORTS) {
+  const events: SecurityEvaluation["events"] = [];
+  for (let index = 0; index < times; index += 1) {
+    const result = evaluateSecurityReport(state, next, SCRIPT_BODY, noIps, NOW + index * 60_000, String(index + 1).repeat(64));
+    state = result.state; events.push(...result.events);
+  }
+  return { state, events };
 }
 
 describe("security report rules", () => {
@@ -78,77 +91,162 @@ describe("security report rules", () => {
     expect(result.loginIpUpdates.map((update) => update.status)).toEqual(["new", "new", "new", "new"]);
   });
 
-  it("raises a port event naming the newly opened port", () => {
-    const result = evaluateSecurityReport(baseline(), report({ listening_ports: ["0.0.0.0:22", "0.0.0.0:443", "0.0.0.0:4444"] }), SCRIPT_BODY, noIps, NOW);
-    expect(result.events).toEqual([{ type: "listening_ports_changed", probableCause: "New listening port: 0.0.0.0:4444",
-      details: { ports_added: ["0.0.0.0:4444"], ports_removed: [] } }]);
+  it("stays quiet for an IP already alerted on, but still alerts for another IP in the same report", () => {
+    const login = (ip: string) => ({ at: NOW - 1000, ip, user: "root", method: "publickey" });
+    const known = new Map<string, LoginIpStatus>([["198.51.100.7", "new"], ["192.0.2.45", "unsafe"]]);
+    const evaluate = (...ips: string[]) => evaluateSecurityReport(baseline(), report({ logins: ips.map(login) }), SCRIPT_BODY, known, NOW, "a".repeat(64),
+      new Set(["198.51.100.7", "192.0.2.45"]));
+    const again = evaluate("198.51.100.7", "192.0.2.45");
+    expect(again.events).toEqual([]);
+    expect(again.loginIpUpdates).toHaveLength(2);
+    expect(evaluate("198.51.100.7", "203.0.113.200").events).toMatchObject([{ type: "unknown_login",
+      probableCause: "SSH login from a new IP (203.0.113.200)", details: { ips: ["203.0.113.200"], login_count: 1 } }]);
+  });
+
+  it("ignores a scheduled Cloud Assistant command that runs again and old IDs that a log rotation brings into view", () => {
+    const again = report({ cloud_assist: { installed: true, task_ids: ["t-hzold0001"], script_line_count: 9 } });
+    expect(repeat(baseline(), again, 1).events).toEqual([]);
+    const ids = (from: number) => Array.from({ length: 50 }, (_, index) => `t-hztask${String(from + index).padStart(4, "0")}`);
+    const full = baseline(report({ cloud_assist: { installed: true, task_ids: ids(100), script_line_count: 60 } }));
+    expect(repeat(full, report({ cloud_assist: { installed: true, task_ids: ids(90), script_line_count: 40 } }), 1).events).toEqual([]);
+    expect(repeat(full, report({ cloud_assist: { installed: true, task_ids: ids(101), script_line_count: 61 } }), 1).events).toHaveLength(1);
+  });
+
+  it("alerts once on a new network port that stays open, and never on restarts, local-only or short-lived ports", () => {
+    const base = ["0.0.0.0:22", "0.0.0.0:443"], open = [...base, "0.0.0.0:4444", "[::]:4444"];
+    const { events, state } = repeat(baseline(), report({ listening_ports: open }), CONFIRM_REPORTS + 2);
+    expect(events).toEqual([{ type: "listening_ports_changed", probableCause: "New port open to the network: 0.0.0.0:4444", details: { ports_added: ["0.0.0.0:4444"] } }]);
+    // The service stops for a while, then comes back on another address.
+    const stopped = repeat(state, report({ listening_ports: ["0.0.0.0:22"] }));
+    expect([...stopped.events, ...repeat(stopped.state, report({ listening_ports: ["*:22", "[::]:443", "*:4444"] })).events]).toEqual([]);
+    expect(repeat(baseline(), report({ listening_ports: [...base, "127.0.0.1:40123", "[::1]:6010", "127.0.0.53%lo:53"] })).events).toEqual([]);
+    const brief = repeat(baseline(), report({ listening_ports: [...base, "0.0.0.0:50021"] }), CONFIRM_REPORTS - 1);
+    expect([...brief.events, ...repeat(brief.state, report()).events]).toEqual([]);
+    // A database that moves from local-only to the network is a new exposure.
+    const local = baseline(report({ listening_ports: [...base, "127.0.0.1:3306"] }));
+    expect(repeat(local, report({ listening_ports: [...base, "0.0.0.0:3306"] })).events).toHaveLength(1);
+  });
+
+  it("stays quiet when a restarted service picks another random port, but alerts on an extra one", () => {
+    const base = ["0.0.0.0:22", "0.0.0.0:443"];
+    const start = baseline(report({ listening_ports: [...base, "0.0.0.0:41233"] }));
+    const moved = repeat(start, report({ listening_ports: [...base, "0.0.0.0:52817"] }));
+    expect(moved.events).toEqual([]);
+    expect(moved.state.known_ports).toEqual([22, 443, 52817]);
+    // Nothing closed, so this port is extra. A fixed port never counts as moved.
+    expect(repeat(moved.state, report({ listening_ports: [...base, "0.0.0.0:52817", "0.0.0.0:45678"] })).events).toHaveLength(1);
+    expect(repeat(start, report({ listening_ports: [...base, "0.0.0.0:4444"] })).events).toHaveLength(1);
+  });
+
+  it("waits for a usable list before it learns the baseline, so a failed first report never makes everything look new", () => {
+    const files = { scanned_at: NOW, files: [authKeys] };
+    const empty = repeat(readSecurityState(null), report({ listening_ports: [], watched_files: { scanned_at: null, files: [] } }), 2);
+    const learned = repeat(empty.state, report({ watched_files: files }), 5);
+    expect([...empty.events, ...learned.events]).toEqual([]);
+    expect(repeat(learned.state, report({ listening_ports: ["0.0.0.0:22", "0.0.0.0:443", "0.0.0.0:4444"],
+      watched_files: { scanned_at: NOW, files: [{ ...authKeys, size_bytes: 900 }] } })).events.map((event) => event.type).sort())
+      .toEqual(["file_changed", "listening_ports_changed"]);
   });
 
   it("drops alerts for a check that is off but still moves its baseline, so turning it back on stays quiet", () => {
-    const opened = evaluateSecurityReport(baseline(), report({ listening_ports: ["0.0.0.0:22", "0.0.0.0:443", "0.0.0.0:4444"],
-      cloud_assist: { installed: true, task_ids: ["t-hzold0001", "t-hznew0002"], script_line_count: 2 } }), SCRIPT_BODY, noIps, NOW);
+    const opened = repeat(baseline(), report({ listening_ports: ["0.0.0.0:22", "0.0.0.0:443", "0.0.0.0:4444"],
+      cloud_assist: { installed: true, task_ids: ["t-hzold0001", "t-hznew0002"], script_line_count: 2 } }));
     const portsOff = { ...DEFAULT_SECURITY_CHECKS, listening_ports: false };
     expect(alertingEvents(opened.events, portsOff).map((event) => event.type)).toEqual(["cloud_assist_task"]);
-    expect(opened.state.listening_ports).toEqual(["0.0.0.0:22", "0.0.0.0:443", "0.0.0.0:4444"]);
-    const unchanged = evaluateSecurityReport(opened.state, report({ listening_ports: ["0.0.0.0:22", "0.0.0.0:443", "0.0.0.0:4444"],
-      cloud_assist: { installed: true, task_ids: ["t-hzold0001", "t-hznew0002"], script_line_count: 2 } }), SCRIPT_BODY, noIps, NOW + 60_000);
-    expect(alertingEvents(unchanged.events, DEFAULT_SECURITY_CHECKS)).toEqual([]);
+    const later = repeat(opened.state, report({ listening_ports: ["0.0.0.0:22", "0.0.0.0:443", "0.0.0.0:4444"],
+      cloud_assist: { installed: true, task_ids: ["t-hzold0001", "t-hznew0002"], script_line_count: 2 } }));
+    expect(alertingEvents(later.events, DEFAULT_SECURITY_CHECKS)).toEqual([]);
   });
 
-  it("verifies the script hash and the challenge answer, and flags a tampered script", () => {
-    const state = baseline();
-    const good = evaluateSecurityReport(state, report({ integrity: { script_sha256: sha256(SCRIPT_BODY),
-      challenge_response: sha256("0".repeat(64) + SCRIPT_BODY) } }), SCRIPT_BODY, noIps, NOW);
-    expect(good.state.integrity_status).toBe("verified");
-    expect(good.events).toEqual([]);
-
-    const forged = evaluateSecurityReport(state, report({ integrity: { script_sha256: sha256(SCRIPT_BODY), challenge_response: sha256("forged") } }),
-      SCRIPT_BODY, noIps, NOW);
-    expect(forged.events.map((event) => event.type)).toEqual(["agent_script_modified"]);
-
-    const edited = evaluateSecurityReport(readSecurityState(null), report({ integrity: { script_sha256: sha256("#!/bin/sh\nexit 0\n"), challenge_response: null } }),
-      SCRIPT_BODY, noIps, NOW);
-    expect(edited.state.integrity_status).toBe("modified");
-    expect(edited.events[0]).toMatchObject({ type: "agent_script_modified" });
+  it("self-check trusts the script first installed, alerts when it changes later, and stays quiet once that is acknowledged", () => {
+    const script = (text: string) => report({ integrity: { script_sha256: sha256(text), challenge_response: null } });
+    // Saved by an editor that added a blank line before the first run: not tampering.
+    const pasted = repeat(readSecurityState(null), script(`${SCRIPT_BODY}\n`), 5);
+    expect(pasted.events).toEqual([]);
+    expect(pasted.state.integrity_status).toBe("accepted");
+    // Edited afterwards: one odd report is ignored, a lasting change alerts.
+    const tampered = script("#!/bin/sh\nexit 0\n");
+    expect(repeat(pasted.state, tampered, CONFIRM_REPORTS - 1).events).toEqual([]);
+    const changed = repeat(pasted.state, tampered);
+    expect(changed.events.map((event) => event.type)).toEqual(["agent_script_modified"]);
+    expect(changed.state.integrity_status).toBe("modified");
+    const acknowledged = acceptCurrentScript(changed.state, tampered.integrity, SCRIPT_BODY);
+    expect(acknowledged.integrity_status).toBe("accepted");
+    expect(repeat(acknowledged, tampered, 5).events).toEqual([]);
+    expect(repeat(acknowledged, script("#!/bin/sh\nexit 1\n")).events).toHaveLength(1);
   });
 
-  it("raises one file event naming each edited, re-permissioned, added or removed file", () => {
-    const result = evaluateSecurityReport(baseline(), report({ watched_files: { scanned_at: NOW, files: [authKeys,
-      { ...envFile, size_bytes: 530, modified_at: NOW - 1000, changed_at: NOW - 1000, mode: "644" },
-      { path: "/etc/cron.d/backdoor", group: "system", inode: "1300", size_bytes: 90, modified_at: NOW - 500, changed_at: NOW - 500, mode: "600", uid: 33, gid: 33 }
-    ] } }), SCRIPT_BODY, noIps, NOW);
-    expect(result.events).toHaveLength(1);
-    expect(result.events[0]).toMatchObject({ type: "file_changed", details: { change_count: 3, changes: [
-      { path: "/opt/app/.env", group: "secret", changes: ["content", "permissions"] },
-      { path: "/root/.ssh/id_ed25519", group: "secret", changes: ["removed"] },
-      { path: "/etc/cron.d/backdoor", group: "system", changes: ["added"] }] } });
+  it("self-check alerts once per change, not on every report while the alert is open", () => {
+    const script = (text: string) => report({ integrity: { script_sha256: sha256(text), challenge_response: null } });
+    const first = repeat(baseline(), script("changed"), 30);
+    expect(first.events).toHaveLength(1);
+    expect(first.state.integrity_status).toBe("modified");
+    // Changed again while the first alert is still open: that is news. Restored, then changed back: also news.
+    const second = repeat(first.state, script("changed again"), 30);
+    expect(second.events).toHaveLength(1);
+    const restored = repeat(second.state, script(SCRIPT_BODY), 1);
+    expect(repeat(restored.state, script("changed again"), 30).events).toHaveLength(1);
   });
 
-  it("flags a swapped file and a reset modified time, and stays quiet when nothing changed", () => {
-    const state = baseline();
-    expect(evaluateSecurityReport(state, report(), SCRIPT_BODY, noIps, NOW).events).toEqual([]);
-    const result = evaluateSecurityReport(state, report({ watched_files: { scanned_at: NOW, files: [
-      { ...authKeys, inode: "9999" }, envFile, { ...sshKey, changed_at: NOW - 1000 }] } }), SCRIPT_BODY, noIps, NOW);
-    expect(result.events[0]!.details).toMatchObject({ changes: [
-      { path: "/root/.ssh/authorized_keys", changes: ["replaced"] }, { path: "/root/.ssh/id_ed25519", changes: ["metadata"] }] });
+  it("self-check survives lost responses, but flags a script that stops answering its challenge", () => {
+    const proven = evaluateSecurityReport(baseline(), report(), SCRIPT_BODY, noIps, NOW, "a".repeat(64));
+    expect(proven.state.integrity_status).toBe("verified");
+    // Responses get lost (or the disk is full), so the agent keeps answering the last challenge it saved.
+    expect(repeat(proven.state, report(), 10).events).toEqual([]);
+    const forged = report({ integrity: { script_sha256: sha256(SCRIPT_BODY), challenge_response: sha256("forged") } });
+    expect(repeat(proven.state, forged).events.map((event) => event.type)).toEqual(["agent_script_modified"]);
+    // Never could save a challenge, or never could read itself: nothing to compare, so no alert.
+    expect(repeat(readSecurityState(null), report({ integrity: { script_sha256: sha256(SCRIPT_BODY), challenge_response: null } }), 5).events).toEqual([]);
+    expect(repeat(readSecurityState(null), report({ integrity: null }), 5).events).toEqual([]);
   });
 
-  const stat = (group: "system" | "secret", size = 10) => ({ group, inode: "1", size_bytes: size, modified_at: NOW, changed_at: NOW, mode: "644", uid: 0, gid: 0 });
+  const stat = (group: "system" | "secret", changes = {}) => ({ group, inode: "1", size_bytes: 10, modified_at: DAY_AGO, changed_at: DAY_AGO, mode: "600", uid: 0, gid: 0, ...changes });
+  /** Applies one change to one file and returns the kinds of change reported. */
+  const kinds = (path: string, group: "system" | "secret", changes: object) =>
+    compareWatchedFiles({ [path]: stat(group) }, { [path]: stat(group, changes) }).flatMap((change) => change.changes);
+  const rewritten = { inode: "2", modified_at: NOW, changed_at: NOW };
 
-  it("never alerts on files deploys and pm2 rewrite, even from agents that still report them", () => {
-    const before = { "/opt/app/.env": stat("secret"), "/root/.pm2/dump.pm2": stat("secret"), "/opt/app/ecosystem.config.cjs": stat("secret") };
-    const after = { "/opt/app/.env": stat("secret", 20), "/root/.pm2/dump.pm2": stat("secret", 20), "/opt/app/ecosystem.config.cjs": stat("secret", 20),
-      "/etc/systemd/system/multi-user.target.wants/nginx.service": stat("system") };
-    expect(compareWatchedFiles(before, after)).toEqual([]);
+  it("never alerts on files that upgrades, git, deploys and other tools rewrite in normal work", () => {
+    // sudo upgrade resets permissions: only the change time moves. A restored backup only gets new inodes.
+    expect(kinds("/etc/sudoers", "system", { changed_at: NOW })).toEqual([]);
+    expect(kinds("/etc/shadow", "system", { inode: "2", changed_at: NOW })).toEqual([]);
+    // git pull over HTTPS, crontab -l | crontab -, a vendor service or key file saved again with the same size.
+    expect(kinds("/root/.git-credentials", "secret", { ...rewritten, size_bytes: 99 })).toEqual([]);
+    expect(kinds("/var/spool/cron/crontabs/root", "system", rewritten)).toEqual([]);
+    expect(kinds("/etc/systemd/system/aliyun.service", "system", rewritten)).toEqual([]);
+    expect(kinds("/root/.aws/credentials", "secret", rewritten)).toEqual([]);
+    // Tightening permissions is not a risk; snapd rewrites its units on every refresh.
+    expect(kinds("/root/.ssh/id_ed25519", "secret", { mode: "400", changed_at: NOW })).toEqual([]);
+    expect(kinds("/etc/systemd/system/snap.lxd.daemon.service", "system", { ...rewritten, size_bytes: 99 })).toEqual([]);
+    const added = ["/opt/app/.env", "/root/.pm2/dump.pm2", "/etc/systemd/system/multi-user.target.wants/nginx.service", "/var/spool/cron/crontabs/tmp.Ab12",
+      "/etc/pam.d/sshd.dpkg-new", "/etc/sudoers.d/ops~"];
+    expect(compareWatchedFiles({}, Object.fromEntries(added.map((path) => [path, stat("system")])))).toEqual([]);
   });
 
-  it("alerts on a new system file and an edited secret file, but not when a secret file appears or is only touched", () => {
-    const before = { "/root/.ssh/id_ed25519": stat("secret"), "/root/.my.cnf": stat("secret") };
-    const after = { "/root/.ssh/id_ed25519": stat("secret", 20), "/root/.my.cnf": { ...stat("secret"), changed_at: NOW + 1 },
-      "/root/.aws/credentials": stat("secret"), "/etc/cron.d/miner": stat("system") };
-    expect(compareWatchedFiles(before, after)).toEqual([
-      { path: "/root/.ssh/id_ed25519", group: "secret", changes: ["content"] },
-      { path: "/etc/cron.d/miner", group: "system", changes: ["added"] }]);
+  it("still alerts on real edits: keys, accounts, cron jobs, loosened permissions, new units and paths added by hand", () => {
+    expect(kinds("/root/.ssh/authorized_keys", "system", { size_bytes: 500, modified_at: NOW })).toEqual(["content"]);
+    expect(kinds("/etc/shadow", "system", rewritten)).toEqual(["replaced"]);
+    expect(kinds("/etc/ssh/sshd_config", "system", { modified_at: NOW })).toEqual(["content"]);
+    // Resetting the modified time does not hide an edit that changed the size.
+    expect(kinds("/var/spool/cron/crontabs/root", "system", { size_bytes: 80, changed_at: NOW })).toEqual(["content"]);
+    expect(kinds("/root/.ssh/id_ed25519", "secret", { mode: "644" })).toEqual(["permissions"]);
+    expect(kinds("/etc/sudoers.d/ops", "system", { uid: 1000 })).toEqual(["owner"]);
+    expect(kinds("/opt/shop/config.php", "secret", { modified_at: NOW })).toEqual(["content"]);
+    expect(compareWatchedFiles({}, { "/etc/cron.d/miner": stat("system"), "/etc/systemd/system/snap.fake.service": stat("system"), "/root/.my.cnf": stat("secret") })
+      .map((change) => change.path)).toEqual(["/etc/cron.d/miner", "/etc/systemd/system/snap.fake.service"]);
+  });
+
+  it("alerts on a removed system file only once it stays missing, and ignores a report that could not list files", () => {
+    const passwd = { ...authKeys, path: "/etc/passwd", inode: "1" };
+    const files = (...list: SecurityReport["watched_files"]["files"]) => report({ watched_files: { scanned_at: NOW, files: list } });
+    const state = baseline(files(passwd, authKeys));
+    expect(repeat(state, files(), 5).events).toEqual([]);
+    const gone = repeat(state, files(passwd), CONFIRM_REPORTS - 1);
+    expect([...gone.events, ...repeat(gone.state, files(passwd, authKeys)).events]).toEqual([]);
+    // Swapped while it was missing: still compared with the version before.
+    expect(repeat(gone.state, files(passwd, { ...authKeys, size_bytes: 900 }), 1).events).toHaveLength(1);
+    expect(repeat(state, files(passwd), 6).events).toEqual([{ type: "file_changed", probableCause: "File changed: /root/.ssh/authorized_keys (removed)",
+      details: { change_count: 1, changes: [{ path: "/root/.ssh/authorized_keys", group: "system", changes: ["removed"] }] } }]);
   });
 });
 

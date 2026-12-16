@@ -23,7 +23,7 @@ function databaseSize(mebibytes: number | null): string {
 export function databaseStatus({ snapshot, stale, monitored, sourceFailing }: {
   snapshot: DatabaseHealthSnapshot | null; stale: boolean; monitored: boolean; sourceFailing: boolean;
 }) {
-  if (!monitored) return { label: t("Not Monitored"), tone: "new", Icon: CircleDashed };
+  if (!monitored) return { label: t("Not Monitored"), tone: "off", Icon: CircleDashed };
   if (snapshot === null) return sourceFailing
     ? { label: t("Cannot Check"), tone: "critical", Icon: CircleX }
     : { label: t("No Data"), tone: "new", Icon: CircleDashed };

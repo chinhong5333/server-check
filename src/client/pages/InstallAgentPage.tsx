@@ -14,6 +14,7 @@ import {
 import { ApiError, apiFetch } from "../api";
 import { AgentScriptChecks } from "../components/AgentScriptChecks";
 import { AgentSecurityChecks, CheckGroup } from "../components/AgentSecurityChecks";
+import { isHeartbeatOverdue } from "../../shared/heartbeat";
 import { DEFAULT_SECURITY_CHECKS, type SecurityChecks } from "../../shared/security";
 import { AgentForm, SECTION_ICONS } from "../components/AgentForm";
 import { agentStateCauseText } from "../components/AgentStateDisplay";
@@ -48,9 +49,9 @@ import { statusClock } from "../lib/status-clock";
 import { useProjects } from "../projects/ProjectProvider";
 import { t } from "../i18n";
 
-/** True once the agent has missed its heartbeat interval. */
+/** True once the agent has missed its heartbeat interval plus the shared slack. */
 function heartbeatOverdueAt(agent: AgentSummary, asOf: number): boolean {
-  return agent.last_heartbeat_at !== null && asOf >= agent.last_heartbeat_at + agent.heartbeat_interval_seconds * 1000;
+  return agent.last_heartbeat_at !== null && isHeartbeatOverdue(asOf, agent.last_heartbeat_at, agent.heartbeat_interval_seconds);
 }
 
 /** The status reason under the agent name; on phone cards an overdue agent also shows how long it has been silent. */
@@ -69,7 +70,7 @@ function AgentHeartbeatStatus({ agent, fetchedAt }: { agent: AgentSummary; fetch
   const asOf = statusClock(fetchedAt);
   const heartbeatOverdue = heartbeatOverdueAt(agent, asOf);
   const uptimeStale = agent.uptime_received_at != null
-    && asOf >= agent.uptime_received_at + agent.heartbeat_interval_seconds * 1000;
+    && isHeartbeatOverdue(asOf, agent.uptime_received_at, agent.heartbeat_interval_seconds);
 
   const live = agent.last_heartbeat_at !== null && !heartbeatOverdue && agent.status !== "stale" && agent.status !== "new";
 
@@ -88,7 +89,7 @@ function AgentHeartbeatStatus({ agent, fetchedAt }: { agent: AgentSummary; fetch
 
 function AgentRosterResources({ agent, fetchedAt }: { agent: AgentSummary; fetchedAt: number | null }) {
   const stale = agent.last_metrics_at !== null && (agent.status === "stale"
-    || statusClock(fetchedAt) >= agent.last_metrics_at + agent.heartbeat_interval_seconds * 1000);
+    || isHeartbeatOverdue(statusClock(fetchedAt), agent.last_metrics_at, agent.heartbeat_interval_seconds));
   const ram = utilizationFromAvailable(agent.ram_available_percent);
   const disk = utilizationFromAvailable(agent.disk_available_percent);
   const loadLimit = agent.load_5_per_core_threshold ?? null;

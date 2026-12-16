@@ -1,6 +1,7 @@
 import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleSlash, CircleX, Clock3, ExternalLink, Link2, Server, ShieldCheck } from "lucide-react";
 import { useId, useState } from "react";
 import type { AgentChecks, AgentHealthSnapshot, DatabaseHealthSnapshot, LastAliveDatabaseHealth } from "../../shared/contracts";
+import { isHeartbeatOverdue } from "../../shared/heartbeat";
 import { AgentAlertThresholds, type AlertThresholdReadings, type AlertThresholdSettings } from "./AgentAlertThresholds";
 import { CopyButton } from "./CopyButton";
 import { formatDateTime, formatLatency } from "../lib/format";
@@ -54,8 +55,8 @@ export function AgentHealthChecks({ checks, snapshot, databaseHealth = null, las
 }) {
   const asOf = statusClock(fetchedAt);
   const expired = telemetryStale || lastMetricsAt === null || lastHeartbeatAt === null
-    || asOf >= lastMetricsAt + intervalSeconds * 1000
-    || asOf >= lastHeartbeatAt + intervalSeconds * 1000;
+    || isHeartbeatOverdue(asOf, lastMetricsAt, intervalSeconds)
+    || isHeartbeatOverdue(asOf, lastHeartbeatAt, intervalSeconds);
   const cards = (["apache", "nginx", "middleware_api"] as const).map((key) => {
     const result = snapshot?.[key];
     const status = result && ("status" in result ? result.status : result.outcome);
@@ -103,7 +104,7 @@ export function AgentHealthChecks({ checks, snapshot, databaseHealth = null, las
         {cards.map(({ key, result, status, failed, view, title }) => {
           const CheckIcon = key === "middleware_api" ? Link2 : Server;
           const api = key === "middleware_api" ? snapshot?.middleware_api : null;
-          return <div className={`agent-health-check agent-health-check--${view.tone}${failed ? " agent-health-check--failing" : ""}${checks[key] ? "" : " agent-health-check--off"}`} key={key} aria-label={title}>
+          return <div className={`agent-health-check agent-health-check--${view.tone}${failed ? " agent-health-check--failing" : ""}${!checks[key] ? " agent-health-check--off" : status === "not_installed" ? " agent-health-check--not-installed" : ""}`} key={key} aria-label={title}>
             <div className="agent-health-check__title">
               <span className={`status-tile status-tile--sm status-tile--${view.tone}`} aria-hidden="true"><CheckIcon /></span>
               <h4>{title}</h4>

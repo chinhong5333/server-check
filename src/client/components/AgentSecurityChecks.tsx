@@ -7,7 +7,7 @@ import { t } from "../i18n";
 export const SECURITY_CHECK_OPTIONS: readonly [key: SecurityCheckKey, label: string, description: string][] = [
   ["ssh_logins", "SSH Logins", "Alerts on a login from a new or unsafe IP."],
   ["watched_files", "Watched Files", "Alerts when a system or secret file changes."],
-  ["listening_ports", "Open Ports", "Alerts when a listening port opens or closes."],
+  ["listening_ports", "Open Ports", "Alerts when a new port opens to the network."],
   ["cloud_assist", "Cloud Assistant", "Alerts when an Alibaba Cloud command runs as root."],
   ["agent_self_check", "Agent Self-Check", "Alerts when the installed script is changed."]
 ];

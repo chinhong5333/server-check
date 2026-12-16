@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, CircleDashed, Power, CircleHelp, CircleX, Clock3, Cog, FileKey, Info, KeyRound, Layers, LockOpen, Network, RotateCw, Server, ShieldCheck, TerminalSquare, UserCog, X, type LucideIcon } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleDashed, Power, CircleHelp, CircleX, Clock3, Cog, FileKey, Info, KeyRound, Layers, LockOpen, Network, RotateCw, Server, ShieldCheck, ShieldX, TerminalSquare, Trash2, UserCog, X, type LucideIcon } from "lucide-react";
 import { useCallback, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_SECURITY_CHECKS, isUnreviewedLoginIp, type AgentSecurityResponse, type SecurityCheckKey, type SecurityEventType } from "../../shared/security";
 import { apiFetch } from "../api";
@@ -13,12 +13,12 @@ import { ListeningPortsButton } from "./ListeningPortsButton";
 import { openFileChanges, WatchedFilesButton } from "./WatchedFilesButton";
 
 type Tone = "healthy" | "warning" | "critical" | "new" | "off";
-interface View { label: string; tone: Tone; Icon: LucideIcon }
+interface View { label: string; tone: Tone; Icon: LucideIcon; /** The server does not have what this check reads, so it gets the dashed border of an off check. */ absent?: boolean }
 const ok = (label: string): View => ({ label, tone: "healthy", Icon: CircleCheck });
 const warn = (label: string): View => ({ label, tone: "warning", Icon: CircleAlert });
 const bad = (label: string): View => ({ label, tone: "critical", Icon: CircleX });
 const idle = (label: string): View => ({ label, tone: "new", Icon: CircleDashed });
-/** A check turned off for this agent: a solid grey pill, so it never reads like a passing check. */
+/** A check turned off for this agent: a grey pill, so it never reads like a passing check. */
 const off = (): View => ({ label: t("Not Monitored"), tone: "off", Icon: CircleDashed });
 
 /** Bottom bar of a check that is off: what still happens, and the way back on. */
@@ -44,7 +44,7 @@ const watchedGroups = (): HintGroup[][] => [[
     item(t("Login Modules"), LockOpen, ["/etc/pam.d/sshd", "/etc/pam.d/sudo", "/etc/pam.d/su"])
   ] },
   { title: t("Secrets"), items: [
-    item(t("Secret Files"), FileKey, ["~/.ssh/id_*", "~/.aws/credentials", ".git-credentials", ".my.cnf", ".pgpass", ".netrc"])
+    item(t("Secret Files"), FileKey, ["~/.ssh/id_*", "~/.aws/credentials", ".my.cnf", ".pgpass", ".netrc"])
   ] }
 ], [
   { title: t("Startup And Scheduling"), items: [
@@ -67,7 +67,7 @@ const cloudGroups = (): HintGroup[][] => [[{ title: t("What It Watches"), items:
 /** What the Open Ports check reads and when it alerts (see agent-security-script.ts, section 3). */
 const portGroups = (): HintGroup[][] => [[{ title: t("What It Watches"), items: [
   item(t("Listening Ports"), Network, ["ss -ltn", "netstat -ltn"],
-    t("Every address and port a program is waiting for connections on. A port that opens or closes raises an alert.")),
+    t("Every address and port a program is waiting for connections on. A new port other machines can reach raises an alert once three reports in a row show it. Closed ports, restarts and local-only ports (127.0.0.1) do not.")),
   item(t("FTP Port 21"), LockOpen, [":21"],
     t("FTP sends passwords in plain text. While port 21 is listening the card shows a warning; it clears once FTP is closed."))
 ] }]];
@@ -128,7 +128,7 @@ function SecurityHint({ id, buttonLabel, title, description, columns, noteTitle,
 }
 
 const WatchedFilesHelp = ({ off }: { off?: HintOff | null }) => <SecurityHint id="watched-files-hint" buttonLabel={t("Show Watched Items")} title={t("Watched For Changes")}
-  description={t("Checked every minute by size, times, owner and permissions. File contents are never read. Any change raises an alert.")}
+  description={t("Checked every minute by size, times, owner and permissions. File contents are never read. Edits raise an alert; system upgrades and tools that save the same file again do not.")}
   columns={watchedGroups()} off={off} noteTitle={t("Not Watched")}
   note={<>{t("App code, .env, ecosystem.config and pm2 dump files, which deploys rewrite. Add your own paths, one per line, to")} <code>/etc/server-check/extra-watch-paths</code>.</>} />;
 
@@ -140,11 +140,29 @@ const OpenPortsHelp = ({ off }: { off?: HintOff | null }) => <SecurityHint id="o
   description={t("Checked every minute. Only reads the list of listening ports; no traffic is sent or inspected.")} columns={portGroups()} off={off}
   noteTitle={t("Not Covered")} note={t("Firewall and security group rules. A port listed here may still be blocked from the internet; check your cloud security group.")} />;
 
+/** SSH Logins guide: what each IP status means and what each action does. Replaces the inline "start unsafe" caution. */
+const sshGroups = (): HintGroup[][] => [[
+  { title: t("IP Status"), items: [
+    item(t("New"), CircleAlert, [], t("First login from an IP that is not in the list. Alerts once, then waits for you to mark it safe or unsafe.")),
+    item(t("Unsafe"), CircleX, [], t("After you mark it unsafe, every login alerts. IPs found in the server's SSH logs start here and alert only once until you decide.")),
+    item(t("Safe"), CircleCheck, [], t("Your team's IP. Logins from it never alert, on any server in this project."))
+  ] },
+  { title: t("Actions"), items: [
+    item(t("Mark Safe"), ShieldCheck, [], t("Use only for your team's IPs. Closes its open login alert.")),
+    item(t("Mark Unsafe"), ShieldX, [], t("Every future login from it alerts.")),
+    item(t("Remove"), Trash2, [], t("Forgets the IP. Its next login adds it back as New and alerts."))
+  ] }
+]];
+
+const SshLoginsHelp = ({ off }: { off?: HintOff | null }) => <SecurityHint id="ssh-logins-hint" buttonLabel={t("Show SSH Logins Guide")} title={t("SSH Logins Guide")}
+  description={t("Reads SSH logins every minute. The IP list is shared by every server in this project.")} columns={sshGroups()} off={off}
+  noteTitle={t("Start Here")} note={t("IPs from the server's SSH logs start unsafe. Mark only your team's IPs safe.")} />;
+
 /** What each card's help says while its check is off. */
 const OFF_TEXT: Record<SecurityCheckKey, () => string> = {
   cloud_assist: () => t("Commands are still read and saved every minute. A new command raises no alert."),
   watched_files: () => t("Files are still checked and saved every minute. A change raises no alert."),
-  listening_ports: () => t("Ports are still read and saved every minute. A port that opens or closes raises no alert."),
+  listening_ports: () => t("Ports are still read and saved every minute. A new port raises no alert."),
   agent_self_check: () => t("The script is still checked every minute. A changed script raises no alert."),
   ssh_logins: () => t("Logins are still read and new IPs still listed. A login from a new or unsafe IP raises no alert.")
 };
@@ -173,12 +191,15 @@ function securityCards(data: AgentSecurityResponse): Card[] {
   const integrity: Card = {
     key: "integrity", check: "agent_self_check", title: t("Agent Self-Check"), Icon: ShieldCheck,
     metric: data.integrity_status === "verified" ? { value: t("Match"), label: t("Script Integrity") }
+      : data.integrity_status === "accepted" ? { value: t("Unchanged"), label: t("Script Integrity") }
       : data.integrity_status === "modified" ? { value: t("Changed"), label: t("Script Integrity") }
       : { value: "—", label: t("Script Integrity"), muted: true },
     view: open.has("agent_script_modified") || data.integrity_status === "modified" ? bad(t("Modified"))
       : data.integrity_status === "verified" ? ok(t("Verified"))
+      : data.integrity_status === "accepted" ? ok(t("Accepted"))
       : data.integrity_status === "not_tracked" ? warn(t("Not Tracked")) : waiting,
     help: data.integrity_status === "not_tracked" ? t("This script was created before self-checks. Rotate the secret to install one that can be verified.")
+      : data.integrity_status === "accepted" ? t("The installed script differs from the generated copy, but has not changed since it was first seen or acknowledged. Any later change raises an alert.")
       : t("Checks the installed script against the copy Server Check generated, every minute.")
   };
   const none = { value: "—", label: t("Awaiting Data"), muted: true };
@@ -199,7 +220,7 @@ function securityCards(data: AgentSecurityResponse): Card[] {
     {
       key: "cloud_assist", check: "cloud_assist", title: t("Cloud Assistant"), Icon: TerminalSquare,
       view: open.has("cloud_assist_task") ? bad(t("Command Ran"))
-        : report.cloud_assist.installed ? ok(t("No New Commands")) : idle(t("Not Installed")),
+        : report.cloud_assist.installed ? ok(t("No New Commands")) : { ...idle(t("Not Installed")), absent: true },
       metric: report.cloud_assist.installed ? { value: String(typeof newCommands === "number" ? newCommands : 0), label: t("New Commands") }
         : { value: "—", label: t("No Agent Found"), muted: true },
       detail: report.cloud_assist.installed ? t("{0} Commands In Log Before Monitoring", data.pre_monitoring_task_count) : undefined,
@@ -238,30 +259,32 @@ function SecurityGroups({ agentId, data, canManage, onChanged, onTurnOn }: {
   return <div className="agent-health-checks__panels">
     <section className="agent-security__group" aria-label={t("Server Integrity")}>
       <div className="agent-security__checks">
-        {cards.map(({ key, check, title, Icon, view, metric, detail, help, action }) => (
-          <section className={`agent-security__check agent-security__check--${view.tone}${checks[check] ? "" : " agent-security__check--off"}`}
+        {cards.map(({ key, check, title, Icon, view, metric, detail, help, action }) => {
+          const isOff = !checks[check];
+          const turnOn = isOff && onTurnOn ? <button type="button" className="button button--secondary agent-security__turn-on-button" onClick={onTurnOn}>
+            <Power aria-hidden="true" />{t("Turn On")}</button> : null;
+          return <section className={`agent-security__check agent-security__check--${view.tone}${isOff ? " agent-security__check--off" : view.absent ? " agent-security__check--absent" : ""}`}
             key={key} aria-labelledby={`agent-security-${key}-title`}>
             <header className="agent-security__check-head">
               <span className="agent-security__check-icon" aria-hidden="true"><Icon /></span>
               <h4 id={`agent-security-${key}-title`}>{title}</h4>
               {key === "files" ? <WatchedFilesHelp off={offNote("watched_files")} /> : key === "cloud_assist" ? <CloudAssistHelp off={offNote("cloud_assist")} />
                 : key === "posture" ? <OpenPortsHelp off={offNote("listening_ports")} /> : null}
-              <span className={`status status--${view.tone}`}><view.Icon aria-hidden="true" />{view.label}</span>
             </header>
-            <div className="agent-security__metric-row">
-              <p className={`agent-security__metric${metric.muted ? " agent-security__metric--muted" : ""}`}><strong>{metric.value}</strong><span>{metric.label}</span></p>
-              {action}
-            </div>
+            <span className={`status status--${view.tone} agent-security__check-status`}><view.Icon aria-hidden="true" />{view.label}</span>
+            <p className={`agent-security__metric${metric.muted ? " agent-security__metric--muted" : ""}`}><strong>{metric.value}</strong><span>{metric.label}</span></p>
             {detail ? <p className="agent-security__detail">{detail}</p> : null}
             {help ? <p className="agent-security__help">{help}</p> : null}
-            {checks[check] ? null : <OffBar onTurnOn={onTurnOn} />}
-          </section>
-        ))}
+            {isOff ? <p className="agent-security__help">{t("Data is still recorded. No alerts or Telegram messages.")}</p> : null}
+            {action || turnOn ? <div className="agent-security__check-actions">{action}{turnOn}</div> : null}
+          </section>;
+        })}
       </div>
     </section>
     <section className={`agent-security__group agent-security__group--access agent-security__group--${login.tone}`} aria-label={t("Access")}>
       <LoginIpList agentId={agentId} loginIps={data.login_ips} learnedAt={data.login_history_learned_at} canManage={canManage} onChanged={onChanged}
-        status={login} lastLogin={data.report?.logins.at(-1) ?? null} offBar={checks.ssh_logins ? null : <OffBar onTurnOn={onTurnOn} />} />
+        status={login} lastLogin={data.report?.logins.at(-1) ?? null} offBar={checks.ssh_logins ? null : <OffBar onTurnOn={onTurnOn} />}
+        help={<SshLoginsHelp off={offNote("ssh_logins")} />} />
     </section>
   </div>;
 }

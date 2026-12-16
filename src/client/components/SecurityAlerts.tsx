@@ -1,4 +1,4 @@
-import { CheckCheck, CircleX, ShieldCheck, X } from "lucide-react";
+import { BellOff, CheckCheck, CircleX, RotateCw, ShieldCheck, X } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import type { AgentSecurityResponse, LoginIpDecision, SecurityEventType } from "../../shared/security";
 import { apiFetch } from "../api";
@@ -16,6 +16,18 @@ export function securityEventTitle(type: SecurityEventType): string {
     agent_script_modified: t("Agent Script Modified")
   };
   return titles[type];
+}
+
+/** What happens after acknowledging, per alert type. */
+function nextTime(type: SecurityEventType): string {
+  const lines: Record<SecurityEventType, string> = {
+    agent_script_modified: t("Trusts the script as it is on the server now. A new alert opens only if it changes again."),
+    cloud_assist_task: t("A new alert opens if another Cloud Assistant command runs."),
+    file_changed: t("A new alert opens if a watched file changes again."),
+    listening_ports_changed: t("A new alert opens if another new port opens to the network."),
+    unknown_login: t("A new alert opens on the next login from an IP that is not marked safe.")
+  };
+  return lines[type];
 }
 
 function loginIps(event: SecurityEvent): string[] {
@@ -60,10 +72,22 @@ function AcknowledgeButton({ agentId, event, onDone }: { agentId: string; event:
       aria-label={t("Acknowledge {0}", securityEventTitle(event.incident_type))}><CheckCheck aria-hidden="true" />{t("Acknowledge")}</button>
     <ModalDialog id={prefix} open={open} labelledBy={`${prefix}-title`} describedBy={`${prefix}-description`} restoreFocusTo={trigger.current}
       onDismiss={close} dialogClassName="agent-dialog--compact" surfaceClassName="agent-dialog__surface form-surface">
-      <div className="section-heading"><div><h2 id={`${prefix}-title`}>{t("Acknowledge Alert")}</h2><p>{securityEventTitle(event.incident_type)}</p></div>
+      <div className="section-heading"><h2 id={`${prefix}-title`}>{t("Acknowledge Alert")}</h2>
         <button type="button" className="icon-button" aria-label={t("Close Acknowledge Alert")} disabled={busy} onClick={close}><X aria-hidden="true" /></button></div>
       <form className="form-grid" onSubmit={(formEvent) => void submit(formEvent)}>
-        <p className="field--wide" id={`${prefix}-description`}>{t("This closes the alert. Only acknowledge it after you have checked what happened; a new alert opens if the activity happens again.")}</p>
+        <div className="field--wide agent-security__ack-summary">
+          <span className="agent-security__ack-icon" aria-hidden="true"><CircleX /></span>
+          <div><strong>{securityEventTitle(event.incident_type)}</strong>
+            <p>{event.probable_cause}</p>
+            <small>{t("Opened {0}", formatDateTime(event.opened_at))}</small></div>
+        </div>
+        <div className="confirm-step__message field--wide" id={`${prefix}-description`}>
+          <p className="confirm-step__lead">{t("Check what happened on the server first, then acknowledge.")}</p>
+          <ul className="confirm-step__points">
+            <li><BellOff aria-hidden="true" />{t("Closes this alert and cancels its Telegram messages that are not sent yet.")}</li>
+            <li><RotateCw aria-hidden="true" />{nextTime(event.incident_type)}</li>
+          </ul>
+        </div>
         {ips.length ? <fieldset className="field--wide agent-security__decision">
           <legend>{t("What Are These IPs?")} <code>{ips.join(", ")}</code></legend>
           {([
@@ -77,8 +101,9 @@ function AcknowledgeButton({ agentId, event, onDone }: { agentId: string; event:
           </label>)}
         </fieldset> : null}
         {error && <p role="alert" className="field--wide field__help--error">{error}</p>}
-        <div className="teams-actions field--wide"><button type="button" className="button button--secondary" disabled={busy} onClick={close}>{t("Cancel")}</button>
-          <button type="submit" className="button button--primary" disabled={busy} data-dialog-initial-focus={ips.length ? undefined : true}>{busy ? t("Saving…") : t("Acknowledge")}</button></div>
+        <div className="teams-actions field--wide agent-security__ack-actions"><button type="button" className="button button--secondary" disabled={busy} onClick={close}>{t("Cancel")}</button>
+          <button type="submit" className="button button--primary" disabled={busy} data-dialog-initial-focus={ips.length ? undefined : true}>
+            <CheckCheck aria-hidden="true" />{busy ? t("Saving…") : t("Acknowledge")}</button></div>
       </form>
     </ModalDialog>
   </>;
@@ -108,29 +133,27 @@ function MarkSafeButton({ agentId, event, onDone }: { agentId: string; event: Se
     <ShieldCheck aria-hidden="true" />{busy ? t("Saving…") : t("Mark Safe")}</button>;
 }
 
-/** Open security alerts; each stays here until someone acknowledges it. */
+/** Open security alerts, one compact row each (icon, title, cause, times, actions); each stays until someone acknowledges it. */
 export function SecurityAlerts({ agentId, events, canManage, onChanged }: {
   agentId: string; events: SecurityEvent[]; canManage: boolean; onChanged: () => void;
 }) {
   if (!events.length) return null;
-  return <div className="agent-health-checks__alert agent-security__alerts" role="alert">
-    <span className="agent-health-checks__alert-icon" aria-hidden="true"><CircleX /></span>
-    <div>
-      <strong>{events.length === 1 ? t("1 Security Alert Needs Review") : t("{0} Security Alerts Need Review", events.length)}</strong>
-      <ul className="agent-security__alert-list">
-        {events.map((event) => <li key={event.id}>
-          <div><strong>{securityEventTitle(event.incident_type)}</strong>
-            <p>{event.probable_cause}</p>
-            {event.incident_type === "unknown_login" && loginIps(event).length ? <p className="agent-security__alert-ips">
-              {loginIps(event).map((ip) => <code key={ip}>{ip}</code>)}</p> : null}
-            <p className="field__help agent-security__alert-times"><span>{t("Opened {0}", formatDateTime(event.opened_at))}</span>
-              <span>{t("Last Seen {0}", formatDateTime(event.updated_at))}</span></p></div>
-          {canManage ? <div className="agent-security__alert-actions">
-            {event.incident_type === "unknown_login" && loginIps(event).length ? <MarkSafeButton agentId={agentId} event={event} onDone={onChanged} /> : null}
-            <AcknowledgeButton agentId={agentId} event={event} onDone={onChanged} />
-          </div> : null}
-        </li>)}
-      </ul>
-    </div>
+  return <div className="agent-security__alerts" role="alert">
+    <span className="visually-hidden">{events.length === 1 ? t("1 Security Alert Needs Review") : t("{0} Security Alerts Need Review", events.length)}</span>
+    <ul className="agent-security__alert-list">
+      {events.map((event) => <li key={event.id}>
+        <CircleX className="agent-security__alert-icon" aria-hidden="true" />
+        <div className="agent-security__alert-text"><strong>{securityEventTitle(event.incident_type)}</strong>
+          <span>{event.probable_cause}</span>
+          {event.incident_type === "unknown_login" && loginIps(event).length ? <span className="agent-security__alert-ips">
+            {loginIps(event).map((ip) => <code key={ip}>{ip}</code>)}</span> : null}</div>
+        <p className="agent-security__alert-times"><span>{t("Opened {0}", formatDateTime(event.opened_at))}</span>
+          <span>{t("Last Seen {0}", formatDateTime(event.updated_at))}</span></p>
+        {canManage ? <div className="agent-security__alert-actions">
+          {event.incident_type === "unknown_login" && loginIps(event).length ? <MarkSafeButton agentId={agentId} event={event} onDone={onChanged} /> : null}
+          <AcknowledgeButton agentId={agentId} event={event} onDone={onChanged} />
+        </div> : null}
+      </li>)}
+    </ul>
   </div>;
 }

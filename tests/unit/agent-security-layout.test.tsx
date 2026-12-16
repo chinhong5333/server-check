@@ -50,6 +50,15 @@ describe("Security Checks C2 layout", () => {
     expect(within(access).queryByText("Who logged in over SSH?")).not.toBeInTheDocument();
     expect(within(access).getByRole("button", { name: "Mark 198.51.100.7 Safe" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Acknowledge Login From New IP" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("1 Security Alert Needs Review");
+  });
+
+  it("puts each card's status pill on its own line below the title row", async () => {
+    apiFetch.mockResolvedValue(security);
+    render(<ToastProvider><AgentSecurity agentId={agentId} canManage /></ToastProvider>);
+    const files = await screen.findByRole("region", { name: "Watched Files" });
+    expect(within(files).getByText("Unchanged")).toHaveClass("agent-security__check-status");
+    expect(files.querySelector(".agent-security__check-head .status")).toBeNull();
   });
 
   it("marks a check that is off as Not Monitored, keeps its data, and offers Turn On", async () => {
@@ -61,6 +70,7 @@ describe("Security Checks C2 layout", () => {
     expect(within(ports).getByText("Not Monitored")).toBeInTheDocument();
     expect(within(ports).getByText("Listening Ports")).toBeInTheDocument();
     expect(within(ports).getByRole("button", { name: "View Ports" })).toBeInTheDocument();
+    expect(within(ports).getByText("Data is still recorded. No alerts or Telegram messages.")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Watched Files" })).not.toHaveClass("agent-security__check--off");
     fireEvent.click(within(ports).getByRole("button", { name: "Turn On" }));
     expect(onTurnOn).toHaveBeenCalledTimes(1);
@@ -119,7 +129,8 @@ describe("SSH login IP list", () => {
     apiFetch.mockResolvedValue({ ...security, open_events: [], login_ips: [historyIp] });
     render(<ToastProvider><AgentSecurity agentId={agentId} canManage /></ToastProvider>);
     const access = await screen.findByRole("region", { name: "Access" });
-    expect(within(access).getByText(/start unsafe/)).toBeInTheDocument();
+    fireEvent.click(within(access).getByRole("button", { name: "Show SSH Logins Guide" }));
+    expect(screen.getByRole("dialog", { name: "SSH Logins Guide" })).toHaveTextContent(/start unsafe/);
     expect(within(access).getByRole("button", { name: "Mark 192.0.2.10 Safe" })).toBeInTheDocument();
     expect(within(access).getByRole("button", { name: "Mark 192.0.2.10 Unsafe" })).toBeInTheDocument();
   });
@@ -151,7 +162,9 @@ describe("SSH login IP list", () => {
     expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toHaveAttribute("data-collapsed");
     fireEvent.click(toggle);
     expect(screen.getByRole("button", { name: "Show Less" })).toHaveAttribute("aria-expanded", "true");
-    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).not.toHaveAttribute("data-collapsed");
+    const list = document.getElementById(toggle.getAttribute("aria-controls")!);
+    expect(list).not.toHaveAttribute("data-collapsed");
+    expect(list).toHaveAttribute("data-expanded");
   });
 });
 

@@ -39,7 +39,7 @@ stat_json() {
 }
 secret_files() {
   find /root /home /opt /var/www /srv -maxdepth 4 \( -name node_modules -o -name .git -o -name vendor \) -prune -o -type f \
-    \( -name '.git-credentials' -o -name '.my.cnf' -o -name '.pgpass' -o -name '.netrc' \
+    \( -name '.my.cnf' -o -name '.pgpass' -o -name '.netrc' \
     -o -path '*/.aws/credentials' -o -path '*/.ssh/id_*' \) -print 2>/dev/null \
     | grep -v '[[:space:]]' | grep -v '\.pub$' | head -n 200
   if [ -r /etc/server-check/extra-watch-paths ]; then grep -E '^/[^[:space:]]+$' /etc/server-check/extra-watch-paths | head -n 50; fi

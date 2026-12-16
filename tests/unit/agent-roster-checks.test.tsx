@@ -34,7 +34,7 @@ describe("compact agent roster states", () => {
     expect(screen.queryByText("Healthy")).not.toBeInTheDocument();
   });
   it("marks old readings stale even when the agent's persisted status is healthy", () => {
-    vi.spyOn(Date, "now").mockReturnValue(now + 121_000);
+    vi.spyOn(Date, "now").mockReturnValue(now + 151_000);
     render(<AgentRosterChecks agent={agent} />);
     expect(screen.getAllByText("Stale")).toHaveLength(4);
     expect(screen.queryByText("Healthy")).not.toBeInTheDocument();

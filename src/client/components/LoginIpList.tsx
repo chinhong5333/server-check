@@ -1,15 +1,17 @@
-import { BellRing, ChevronDown, ChevronUp, CircleAlert, CircleCheck, CircleDashed, CircleX, Globe, LogIn, Plus, ShieldCheck, ShieldX, Trash2, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { BellRing, CheckCheck, ChevronDown, Clock3, ChevronUp, CircleAlert, CircleCheck, CircleDashed, CircleX, Globe, LogIn, Plus, ShieldCheck, ShieldX, Trash2, TriangleAlert, User, X, type LucideIcon } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
-import { createLoginIpBodySchema, isUnreviewedLoginIp, type AgentSecurityResponse, type LoginIp, type LoginIpDecision, type LoginIpStatus } from "../../shared/security";
+import { createLoginIpBodySchema, type AgentSecurityResponse, type LoginIp, type LoginIpDecision, type LoginIpStatus } from "../../shared/security";
 import { apiFetch } from "../api";
-import { formatDateTime } from "../lib/format";
+import { formatDateTime, formatRelativeTime } from "../lib/format";
 import { t } from "../i18n";
 import { HoldConfirmButton } from "./HoldConfirmButton";
 import { ModalDialog } from "./ModalDialog";
 import { useToast } from "./ToastProvider";
 
-/** Rows each IP group shows before Show All, in the stacked (phone and tablet) layout. Desktop scrolls inside the panel instead. */
+/** Rows each IP group shows before Show All: 5 when stacked, 10 when Detected and Safe sit side by side.
+ * styles.css hides the rest with li:nth-child(n + 6) and li:nth-child(n + 11). */
 const COLLAPSED_IP_ROWS = 5;
+const WIDE_COLLAPSED_IP_ROWS = 10;
 
 const STATUS_VIEW: Record<LoginIpStatus, { label: () => string; tone: string; Icon: LucideIcon }> = {
   new: { label: () => t("New"), tone: "warning", Icon: CircleAlert },
@@ -39,16 +41,31 @@ function comparableIp(ip: string): string {
 
 type LastLogin = NonNullable<AgentSecurityResponse["report"]>["logins"][number];
 
+/** Last Login as one strip read left to right: IP, its status in the project list, user, then how long ago and the exact time. */
+function LastLoginStrip({ login, entry }: { login: LastLogin; entry: LoginIp | null }) {
+  const view = entry ? STATUS_VIEW[entry.status] : null;
+  return <div className="agent-security__ip-last" role="group" aria-label={t("Last Login")}>
+    <span className="agent-security__ip-last-label"><Clock3 aria-hidden="true" />{t("Last Login")}</span>
+    <code>{login.ip}</code>
+    {view ? <span className={`status status--${view.tone} agent-security__ip-status`}><view.Icon aria-hidden="true" />{view.label()}</span> : null}
+    <span className="agent-security__ip-last-user"><User aria-hidden="true" />{login.user}</span>
+    <time className="agent-security__ip-last-time" dateTime={new Date(login.at).toISOString()}>
+      <strong>{formatRelativeTime(login.at, Date.now(), "narrow")}</strong> · {formatDateTime(login.at)}</time>
+  </div>;
+}
+
 /**
  * SSH Logins panel: the check's status and last login, then the login IPs shared by every server in the project.
  * Every IP that is not safe is listed under Detected IPs with Mark Safe; a safe IP stops raising alerts and its
  * open alert closes. Safe IPs are listed below. Each list has a column header so the Action buttons read as clickable.
  */
-export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged, status: check, lastLogin, offBar }: {
+export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged, status: check, lastLogin, offBar, help }: {
   agentId: string; loginIps: LoginIp[]; learnedAt: number | null; canManage: boolean; onChanged: () => void;
   status: { label: string; tone: string; Icon: LucideIcon }; lastLogin: LastLogin | null;
   /** Shown under the header while SSH Logins is turned off for this agent. */
   offBar?: ReactNode;
+  /** Guide button shown beside the SSH Logins title. */
+  help?: ReactNode;
 }) {
   const { showToast } = useToast();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -63,10 +80,11 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
   const busy = busyId !== null;
   /** Groups the user expanded with Show All. */
   const [expanded, setExpanded] = useState<{ detected: boolean; safe: boolean }>({ detected: false, safe: false });
+  /** Height of each group's five collapsed rows, measured on Show All; the expanded list keeps it and scrolls the rest. */
+  const [boxHeight, setBoxHeight] = useState<{ detected?: number; safe?: number }>({});
 
   const detected = loginIps.filter((entry) => entry.status !== "safe");
   const safe = loginIps.filter((entry) => entry.status === "safe");
-  const hasUnreviewedHistory = detected.some((entry) => entry.source === "history" && isUnreviewedLoginIp(entry));
 
   async function run(id: string, action: () => Promise<string>, failure: string) {
     if (busy) return;
@@ -123,12 +141,15 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
 
   function rows(group: "detected" | "safe", entries: LoginIp[]) {
     const collapsible = entries.length > COLLAPSED_IP_ROWS;
+    const fitsWide = entries.length <= WIDE_COLLAPSED_IP_ROWS;
     const open = expanded[group];
     return <>
       <div className="agent-security__ip-columns" aria-hidden="true">
         <span>{t("Status")}</span><span>{t("IP Address")}</span><span>{t("Details")}</span>{canManage ? <span>{t("Action")}</span> : null}
       </div>
-      <ul className="agent-security__ip-list" id={`login-ips-${group}-${agentId}`} data-collapsed={collapsible && !open ? true : undefined}>
+      <ul className="agent-security__ip-list" id={`login-ips-${group}-${agentId}`} data-collapsed={collapsible && !open ? true : undefined}
+        data-expanded={collapsible && open ? true : undefined} tabIndex={collapsible && open ? 0 : undefined}
+        style={collapsible && open && boxHeight[group] ? { maxHeight: boxHeight[group] } : undefined}>
       {entries.map((entry) => {
         const view = STATUS_VIEW[entry.status];
         const saving = busyId === entry.id;
@@ -152,9 +173,20 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
       })}
       </ul>
       {collapsible ? <button type="button" className="button button--secondary agent-security__ip-more" aria-expanded={open}
-        aria-controls={`login-ips-${group}-${agentId}`} onClick={() => setExpanded((current) => ({ ...current, [group]: !current[group] }))}>
+        data-fits-wide={fitsWide ? true : undefined}
+        aria-controls={`login-ips-${group}-${agentId}`} onClick={(event) => {
+          if (!open) {
+            const list = document.getElementById(event.currentTarget.getAttribute("aria-controls") ?? "");
+            const height = list?.getBoundingClientRect().height ?? 0;
+            setBoxHeight((current) => ({ ...current, [group]: height > 0 ? Math.ceil(height) : undefined }));
+          }
+          setExpanded((current) => ({ ...current, [group]: !current[group] }));
+        }}>
         {open ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
         {open ? t("Show Less") : t("Show All {0}", entries.length)}</button> : null}
+      {/* Nothing hidden: the same bottom bar says so. Shown when the list fits (5 stacked, 10 side by side). */}
+      <p className="agent-security__ip-all" data-narrow-hidden={collapsible ? true : undefined} data-fits-wide={fitsWide ? true : undefined}>
+        <CheckCheck aria-hidden="true" />{entries.length === 1 ? t("1 IP Shown") : t("All {0} IPs Shown", entries.length)}</p>
     </>;
   }
 
@@ -182,26 +214,30 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
 
   return <section className="agent-health-panel agent-security__ips" aria-labelledby="agent-login-ips-title">
     <header className="agent-health-panel__header">
-      <div className="agent-health-panel__identity"><LogIn aria-hidden="true" /><h4 id="agent-login-ips-title">{t("SSH Logins")}</h4></div>
-      <span className={`status status--${check.tone}`}><check.Icon aria-hidden="true" />{check.label}</span>
+      <div className="agent-health-panel__identity"><LogIn aria-hidden="true" /><h4 id="agent-login-ips-title">{t("SSH Logins")}</h4>{help}</div>
+      <div className="agent-security__ips-head-actions">
+        {canManage ? <button ref={addButton} type="button" className="button button--secondary agent-security__ip-add"
+          aria-haspopup="dialog" onClick={() => { setError(""); setAdding(true); }}>
+          <Plus aria-hidden="true" />{t("Add IP Manually")}</button> : null}
+        <span className={`status status--${check.tone}`}><check.Icon aria-hidden="true" />{check.label}</span>
+      </div>
     </header>
     {offBar}
     <div className="agent-security__ips-body">
       {learnedAt === null ? <p className="field__help">{t("Learning the IPs already in this server's SSH logs. This takes one or two agent runs.")}</p> : null}
-      {lastLogin ? <dl className="agent-health-check__rows agent-security__ip-last">
-        <div><dt>{t("Last Login")}</dt><dd><code>{lastLogin.ip}</code> · {lastLogin.user} · <time dateTime={new Date(lastLogin.at).toISOString()}>{formatDateTime(lastLogin.at)}</time></dd></div>
-      </dl> : null}
+      {lastLogin ? <LastLoginStrip login={lastLogin} entry={loginIps.find((entry) => comparableIp(entry.ip_address) === comparableIp(lastLogin.ip)) ?? null} /> : null}
 
-      <div className="agent-security__ip-toolbar">
-        <h5 className="agent-security__ip-heading">{t("Detected IPs")} <span className="agent-security__ip-count">{detected.length}</span></h5>
-        {canManage ? <button ref={addButton} type="button" className="button button--secondary agent-security__ip-add"
-          aria-haspopup="dialog" onClick={() => { setError(""); setAdding(true); }}>
-          <Plus aria-hidden="true" />{t("Add IP Manually")}</button> : null}
-      </div>
       {error && !adding ? <p role="alert" className="field__help--error">{error}</p> : null}
+      {/* Side by side when the panel is wide: Safe IPs on the left, Detected IPs on the right. Stacked on phones,
+          where styles.css puts Detected IPs first because they need a decision. */}
+      <div className="agent-security__ip-groups">
+      {safe.length ? <div className="agent-security__ip-group agent-security__ip-block--safe">
+        <h5 className="agent-security__ip-heading">{t("Safe IPs")} <span className="agent-security__ip-count">{safe.length}</span></h5>
+        <div className="agent-security__ip-block">{rows("safe", safe)}</div>
+      </div> : null}
+      <div className="agent-security__ip-group">
+      <h5 className="agent-security__ip-heading">{t("Detected IPs")} <span className="agent-security__ip-count">{detected.length}</span></h5>
       {detected.length ? <div className="agent-security__ip-block">
-        {hasUnreviewedHistory ? <p className="agent-security__ip-caution"><CircleAlert aria-hidden="true" />
-          {t("IPs from the server's SSH logs start unsafe. Mark only your team's IPs safe.")}</p> : null}
         {rows("detected", detected)}
       </div> : <div className="agent-security__ip-empty" role="status">
         <div><strong>{loginIps.length ? t("All IPs Reviewed") : t("No SSH Logins Detected Yet")}</strong>
@@ -209,10 +245,8 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
             : t("When someone logs in over SSH, the IP appears here with a Mark Safe button.")}</p></div>
       </div>}
 
-      {safe.length ? <div className="agent-security__ip-block agent-security__ip-block--safe">
-        <h5 className="agent-security__ip-heading">{t("Safe IPs")} <span className="agent-security__ip-count">{safe.length}</span></h5>
-        {rows("safe", safe)}
-      </div> : null}
+      </div>
+      </div>
 
     </div>
     {canManage ? <ModalDialog id={`login-ip-dialog-${agentId}`} open={adding} labelledBy={`login-ip-dialog-title-${agentId}`}

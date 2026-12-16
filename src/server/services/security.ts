@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { randomUUID } from "node:crypto";
 import {
-  isQuietLoginIpStatus, SECURITY_EVENT_CHECK, type IntegrityStatus, type LoginIpStatus,
+  isQuietLoginIpStatus, isUnreviewedLoginIp, SECURITY_EVENT_CHECK, type IntegrityStatus, type LoginIpStatus,
   type SecurityChecks, type SecurityEventType, type SecurityReport
 } from "../../shared/security.js";
 import { readSecurityChecks } from "./check-configuration.js";
@@ -12,44 +12,94 @@ import { recordAgentCondition, type AgentIdentity, type Condition } from "./inci
 
 type WatchedFileStat = Omit<SecurityReport["watched_files"]["files"][number], "path">;
 /** What happened to one watched file between two reports. */
-export type FileChange = "added" | "removed" | "replaced" | "content" | "permissions" | "owner" | "metadata";
+export type FileChange = "added" | "removed" | "replaced" | "content" | "permissions" | "owner";
 export interface WatchedFileChange { path: string; group: WatchedFileStat["group"]; changes: FileChange[] }
 
+/** A problem must show up in this many reports in a row, so a restart, a half-written file or one failed command never alerts. */
+export const CONFIRM_REPORTS = 3;
+/** The agent lists at most this many system files; at the cap, files drift in and out of the list without being added or removed. */
+const SYSTEM_FILE_CAP = 200;
+
 /**
- * Paths agents before the watch-list update still report, but which change in normal work (deploys rewrite .env and
- * ecosystem files, pm2 save rewrites dump.pm2, npm and docker logins rewrite their configs, every systemctl enable adds
- * a *.wants link, and a crontab edit also touches its folder). They never alert, so old agents stop the noise too.
+ * Paths that change in normal work and never alert. Agents installed earlier still report some of them.
+ * - Deploys rewrite .env and ecosystem files, pm2 save rewrites dump.pm2, npm and docker logins rewrite their configs.
+ * - Git's "store" helper rewrites .git-credentials after every HTTPS pull, even when the login is the same.
+ * - Every systemctl enable adds a *.wants link, and a crontab edit also touches its folder and a tmp.* file.
+ * - Package upgrades and editors leave .dpkg-*, .ucf-*, .rpm*, .swp and ~ copies, which the system does not load.
  */
-const RETIRED_WATCH_PATH = /(?:\/\.env(?:\.[^/]*)?|\/ecosystem\.config\.[^/]+|\/\.pm2\/dump\.pm2|\/\.npmrc|\/\.docker\/config\.json)$|^\/etc\/systemd\/system\/[^/]+\.wants\/|^\/var\/spool\/cron\/crontabs$/;
+const RETIRED_WATCH_PATH = new RegExp([
+  /\/\.env(?:\.[^/]*)?$/, /\/ecosystem\.config\.[^/]+$/, /\/\.pm2\/dump\.pm2$/, /\/\.npmrc$/, /\/\.docker\/config\.json$/, /\/\.git-credentials$/,
+  /^\/etc\/systemd\/system\/[^/]+\.wants\//, /^\/var\/spool\/cron\/crontabs$/, /^\/var\/spool\/cron\/(?:crontabs\/)?tmp\.[^/]*$/,
+  /\.(?:dpkg-[a-z]+|ucf-[a-z]+|rpmnew|rpmsave|rpmorig|swp)$/, /~$/
+].map((pattern) => pattern.source).join("|"));
 
-/** Secret files only alert when an existing one is edited, swapped or re-permissioned; the hourly search finding or losing one is not an attack. */
-const QUIET_SECRET_CHANGES: readonly FileChange[] = ["added", "removed", "metadata"];
+/** snapd rewrites its own units on every automatic refresh; only a unit that was never there before alerts. */
+const SNAP_UNIT = /^\/etc\/systemd\/system\/snap[.-]/;
 
 /**
- * Compares two stat snapshots. "metadata" means only the change time moved: the file's details were touched without
- * a visible edit, which is what resetting the modified time after an edit looks like.
+ * Files where an edit can keep the exact size and still matter (a changed password hash, uid, key or yes/no option).
+ * Anywhere else, a rewrite with the same size is a tool saving the same content again, such as crontab or aws.
+ */
+const SAME_SIZE_MATTERS = /\/authorized_keys2?$|^\/etc\/(?:passwd|shadow|group|gshadow|sudoers(?:\.d\/.+)?|ssh\/.+|pam\.d\/.+)$/;
+/** Secret files the agent finds itself. Any other secret path was added by hand in extra-watch-paths, so every edit of it alerts. */
+const FOUND_SECRET = /\/(?:\.my\.cnf|\.pgpass|\.netrc|\.aws\/credentials|\.ssh\/id_[^/]*)$/;
+
+const mode = (value: string): number => Number.parseInt(value, 8);
+
+/**
+ * Compares two stat snapshots and lists only changes that mean something:
+ * - an edit: the size changed, or the modified time did on a file where a same-size edit matters. A new inode or change
+ *   time alone is a package upgrade, a backup restore or a tool saving the same content, so it is ignored.
+ * - new permission bits (tightening a file is not a risk) or a new owner.
+ * - a system file that was not there before. The hourly search finding or losing a secret file is not an attack.
+ * Removed system files are reported here too; the caller confirms them before alerting.
  */
 export function compareWatchedFiles(before: Record<string, WatchedFileStat>, after: Record<string, WatchedFileStat>): WatchedFileChange[] {
-  return rawWatchedFileChanges(before, after).filter(({ path }) => !RETIRED_WATCH_PATH.test(path))
-    .map((change) => change.group === "secret" ? { ...change, changes: change.changes.filter((kind) => !QUIET_SECRET_CHANGES.includes(kind)) } : change)
-    .filter((change) => change.changes.length > 0);
-}
-
-function rawWatchedFileChanges(before: Record<string, WatchedFileStat>, after: Record<string, WatchedFileStat>): WatchedFileChange[] {
   const result: WatchedFileChange[] = [];
   for (const path of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (RETIRED_WATCH_PATH.test(path)) continue;
     const old = before[path], now = after[path];
-    if (!old) { result.push({ path, group: now!.group, changes: ["added"] }); continue; }
-    if (!now) { result.push({ path, group: old.group, changes: ["removed"] }); continue; }
-    if (old.inode !== now.inode) { result.push({ path, group: now.group, changes: ["replaced"] }); continue; }
+    if (!old || !now) {
+      const { group } = (now ?? old)!;
+      if (group === "system") result.push({ path, group, changes: [now ? "added" : "removed"] });
+      continue;
+    }
+    if (SNAP_UNIT.test(path)) continue;
     const changes: FileChange[] = [];
-    if (old.size_bytes !== now.size_bytes || old.modified_at !== now.modified_at) changes.push("content");
-    if (old.mode !== now.mode) changes.push("permissions");
+    const sameSizeMatters = now.group === "system" ? SAME_SIZE_MATTERS.test(path) : !FOUND_SECRET.test(path);
+    if (old.size_bytes !== now.size_bytes || (sameSizeMatters && old.modified_at !== now.modified_at)) {
+      changes.push(old.inode !== now.inode ? "replaced" : "content");
+    }
+    if ((mode(now.mode) & ~mode(old.mode)) !== 0) changes.push("permissions");
     if (old.uid !== now.uid || old.gid !== now.gid) changes.push("owner");
-    if (!changes.length && old.changed_at !== now.changed_at) changes.push("metadata");
     if (changes.length) result.push({ path, group: now.group, changes });
   }
   return result;
+}
+
+/** Compares this report's files with the stored ones and updates the state. A missing system file alerts once it stays missing. */
+function checkWatchedFiles(state: SecurityState, files: SecurityReport["watched_files"]["files"]): WatchedFileChange[] {
+  const after = Object.fromEntries(files.map(({ path, ...stat }) => [path, stat]));
+  const systemCount = (list: Record<string, WatchedFileStat>) => Object.values(list).filter((file) => file.group === "system").length;
+  // Every server has system files, so a list without any means the agent could not read them this time. Keep the last good
+  // list, or keep waiting for the first one; otherwise the next report would make every file look added.
+  if (systemCount(after) === 0) return [];
+  if (state.watched_files === null) { state.watched_files = after; return []; }
+  const capped = Math.max(systemCount(after), systemCount(state.watched_files)) >= SYSTEM_FILE_CAP;
+  const before = { ...Object.fromEntries(Object.entries(state.missing_files).map(([path, entry]) => [path, entry.stat])), ...state.watched_files };
+  const missing: SecurityState["missing_files"] = {};
+  const changes = compareWatchedFiles(before, after).filter(({ path, changes: [kind] }) => {
+    if (kind === "added") return !capped;
+    if (kind !== "removed") return true;
+    if (capped) return false;
+    const reports = (state.missing_files[path]?.reports ?? 0) + 1;
+    if (reports >= CONFIRM_REPORTS && !SNAP_UNIT.test(path)) return true;
+    missing[path] = { stat: before[path]!, reports };
+    return false;
+  });
+  state.missing_files = missing;
+  state.watched_files = after;
+  return changes;
 }
 
 /** Server-side memory of what each agent reported before, so only new activity raises an alert. */
@@ -64,14 +114,29 @@ export interface SecurityState {
   listening_ports: string[] | null;
   /** Stat details of each watched file at the last report, by path. */
   watched_files: Record<string, WatchedFileStat> | null;
-  /** Newest first. The agent may answer any of the last three, so one lost response is not an alarm. */
+  /** System files missing from the last reports, with their last details, until they come back or are confirmed removed. */
+  missing_files: Record<string, { stat: WatchedFileStat; reports: number }>;
+  /** Port numbers already seen open to the network. They stay known, so a service that restarts or moves never alerts. Null until first checked. */
+  known_ports: number[] | null;
+  /** New network ports waiting for confirmation, with how many reports in a row showed them. */
+  pending_ports: Record<string, number>;
+  /** The one to answer next, then the last one answered, so a lost response or a full disk is not an alarm. */
   challenges: string[];
+  /** True once the agent has answered a challenge; an agent that can never save one is not an alarm. */
+  challenge_proven: boolean;
+  /** Hash of an installed script that is trusted although it differs from the generated copy; see checkIntegrity. */
+  accepted_script_sha256: string | null;
+  /** Self-check problems in a row. */
+  integrity_failures: number;
+  /** The problem already alerted on, so an open alert does not send a new message on every report. Null while healthy. */
+  integrity_alerted: string | null;
   integrity_status: IntegrityStatus;
 }
 
 const EMPTY_STATE: SecurityState = {
   baseline_at: null, pre_monitoring_task_count: 0, cloud_assist_seen: [], cloud_assist_lines: null, last_login_at: null, login_history_at: null,
-  listening_ports: null, watched_files: null, challenges: [], integrity_status: "not_reported"
+  listening_ports: null, watched_files: null, missing_files: {}, known_ports: null, pending_ports: {}, challenges: [], challenge_proven: false,
+  accepted_script_sha256: null, integrity_failures: 0, integrity_alerted: null, integrity_status: "not_reported"
 };
 
 export function readSecurityState(value: unknown): SecurityState {
@@ -147,42 +212,129 @@ export interface SecurityEvaluation {
 }
 
 /**
+ * Agent self-check. The question is "did the script change after it was set up?", not "is it byte-for-byte the generated
+ * copy": an editor or a paste can add a blank line or change a character before the first run. So the first version seen
+ * is trusted, and so is a version an admin acknowledged; any later change alerts once it is confirmed, and only once.
+ * @returns A newly confirmed problem, or null.
+ */
+function checkIntegrity(state: SecurityState, integrity: SecurityReport["integrity"], scriptBody: string | null, newChallenge: string): string | null {
+  if (scriptBody === null) { state.integrity_status = "not_tracked"; return null; }
+  const firstSeen = state.integrity_status === "not_reported" || state.integrity_status === "not_tracked";
+  let problem: string | null = null;
+  let healthy: IntegrityStatus = "verified";
+  if (integrity === null) {
+    // Piped into sh, or no sha256sum: this server never could check itself, so there is nothing to alert about.
+    if (firstSeen) { state.integrity_status = "not_reported"; return null; }
+    problem = "The agent can no longer read its own script file.";
+  } else if (integrity.script_sha256 === sha256(scriptBody)) {
+    state.accepted_script_sha256 = null;
+    const answered = state.challenges.find((challenge) => sha256(challenge + scriptBody) === integrity.challenge_response);
+    if (answered) { state.challenges = [newChallenge, answered]; state.challenge_proven = true; }
+    else if (state.challenges.length === 0) state.challenges = [newChallenge];
+    else if (state.challenge_proven) problem = "The script did not answer the integrity challenge.";
+  } else if (firstSeen || integrity.script_sha256 === state.accepted_script_sha256) {
+    state.accepted_script_sha256 = integrity.script_sha256;
+    healthy = "accepted";
+  } else problem = "The script on the server changed after it was set up.";
+
+  if (problem === null) { state.integrity_failures = 0; state.integrity_alerted = null; state.integrity_status = healthy; return null; }
+  state.integrity_failures += 1;
+  if (state.integrity_failures < CONFIRM_REPORTS) return null;
+  state.integrity_status = "modified";
+  const current = `${problem} ${integrity?.script_sha256 ?? ""}`;
+  if (state.integrity_alerted === current) return null;
+  state.integrity_alerted = current;
+  return problem;
+}
+
+/** Acknowledging an Agent Script Modified alert trusts the script as last reported, so only a further change alerts again. */
+export function acceptCurrentScript(state: SecurityState, integrity: SecurityReport["integrity"], scriptBody: string | null): SecurityState {
+  const matches = integrity !== null && scriptBody !== null && integrity.script_sha256 === sha256(scriptBody);
+  return {
+    ...state, integrity_failures: 0, integrity_alerted: null, challenges: [], challenge_proven: false,
+    accepted_script_sha256: integrity === null || matches ? null : integrity.script_sha256,
+    integrity_status: integrity === null ? "not_reported" : matches ? "verified" : "accepted"
+  };
+}
+
+/** The agent sends at most this many listening addresses and Cloud Assistant task IDs. */
+const PORT_CAP = 64, TASK_ID_CAP = 50;
+/** Linux gives out these port numbers at random to services that do not ask for a fixed one (NFS helpers, Java RMI). */
+const isRandomPort = (port: number): boolean => port >= 32_768 && port <= 60_999;
+
+/** Ports other machines can reach, by number, with the first address seen. Loopback addresses are left out. */
+function networkPorts(addresses: readonly string[]): Map<number, string> {
+  const result = new Map<number, string>();
+  for (const address of addresses) {
+    const match = /^(.*):(\d+)$/.exec(address);
+    if (!match) continue;
+    const host = match[1]!.replace(/[[\]]/g, "").replace(/%.*$/, "").toLowerCase();
+    if (host === "::1" || /^(?:::ffff:)?127\./.test(host)) continue;
+    if (!result.has(Number(match[2]))) result.set(Number(match[2]), address);
+  }
+  return result;
+}
+
+/**
+ * Open ports: alerts on a port number that was never open to the network before and stays open. Closed ports, restarts,
+ * loopback-only ports (editor and SSH helpers open random ones) and short-lived ports such as FTP transfers do not alert.
+ * A new random port that takes the place of a closed one is the same service after a restart; each closed port covers one move.
+ * @returns Addresses of the confirmed new ports.
+ */
+function checkPorts(state: SecurityState, addresses: string[]): string[] {
+  // A running server always listens somewhere, so an empty list means the agent could not read it this time.
+  if (addresses.length === 0) return [];
+  const current = networkPorts(addresses);
+  // At the cap, a port can appear only because another one left the list.
+  const learn = state.known_ports === null ? state.listening_ports ?? addresses : (state.listening_ports?.length ?? 0) >= PORT_CAP ? addresses : [];
+  const known = new Set([...(state.known_ports ?? []), ...networkPorts(learn).keys()]);
+  const pending: Record<string, number> = {};
+  const opened: string[] = [];
+  for (const [port, address] of current) {
+    if (known.has(port)) continue;
+    const reports = (state.pending_ports[port] ?? 0) + 1;
+    if (reports < CONFIRM_REPORTS) { pending[port] = reports; continue; }
+    const moved = isRandomPort(port) ? [...known].find((old) => isRandomPort(old) && !current.has(old)) : undefined;
+    known.add(port);
+    if (moved === undefined) opened.push(address); else known.delete(moved);
+  }
+  state.known_ports = [...known].sort((left, right) => left - right);
+  state.pending_ports = pending;
+  state.listening_ports = addresses;
+  return opened;
+}
+
+/**
  * Pure rules: compares one report with the stored state and lists the events to raise.
  * The first report only records a baseline, so activity from before monitoring started never raises an alert.
  * @param loginIps The project's known login IPs (normalized) and their status.
+ * @param alertedIps Undecided IPs the open login alert already told the team about; more logins from them stay quiet.
  */
 export function evaluateSecurityReport(previous: SecurityState, report: SecurityReport, scriptBody: string | null,
-  loginIps: ReadonlyMap<string, LoginIpStatus>, now: number, newChallenge = randomBytes(32).toString("hex")): SecurityEvaluation {
+  loginIps: ReadonlyMap<string, LoginIpStatus>, now: number, newChallenge = randomBytes(32).toString("hex"),
+  alertedIps: ReadonlySet<string> = new Set()): SecurityEvaluation {
   const state: SecurityState = structuredClone(previous);
   const events: SecurityEvaluation["events"] = [];
   const firstReport = state.baseline_at === null;
   if (firstReport) state.baseline_at = now;
 
   // 6. Agent self-check.
-  const integrityProblems: string[] = [];
-  if (scriptBody === null) state.integrity_status = "not_tracked";
-  else if (report.integrity === null) integrityProblems.push("The agent could not read its own script file.");
-  else if (report.integrity.script_sha256 !== sha256(scriptBody)) integrityProblems.push("The script on the server differs from the one Server Check generated.");
-  else if (state.challenges.length > 0) {
-    const answer = report.integrity.challenge_response;
-    if (answer === null || !state.challenges.some((challenge) => sha256(challenge + scriptBody) === answer)) {
-      integrityProblems.push("The script did not answer the integrity challenge.");
-    }
-  }
-  if (scriptBody !== null) state.integrity_status = integrityProblems.length ? "modified" : "verified";
-
-  if (integrityProblems.length && scriptBody !== null) {
-    events.push({ type: "agent_script_modified", probableCause: integrityProblems[0]!, details: { problems: integrityProblems } });
-  }
+  const integrityProblem = checkIntegrity(state, report.integrity, scriptBody, newChallenge);
+  if (integrityProblem) events.push({ type: "agent_script_modified", probableCause: integrityProblem, details: { problems: [integrityProblem] } });
 
   // 1. Cloud Assistant tasks.
   const seen = new Set(state.cloud_assist_seen);
   const newTaskIds = report.cloud_assist.task_ids.filter((id) => !seen.has(id));
   const lineGrowth = state.cloud_assist_lines !== null && report.cloud_assist.script_line_count > state.cloud_assist_lines
     ? report.cloud_assist.script_line_count - state.cloud_assist_lines : 0;
+  // Task IDs decide. The line count only helps when the log has no IDs or the ID list is full; on its own it also grows
+  // when a scheduled command the team already knows runs again. With a full list, an ID without a new line is an old
+  // one that a log rotation moved into view.
+  const taskIds = report.cloud_assist.task_ids.length, idsFull = taskIds >= TASK_ID_CAP;
+  const newCommand = newTaskIds.length > 0 ? !idsFull || lineGrowth > 0 : lineGrowth > 0 && (taskIds === 0 || idsFull);
   if (firstReport) {
-    state.pre_monitoring_task_count = Math.max(report.cloud_assist.task_ids.length, report.cloud_assist.script_line_count);
-  } else if (newTaskIds.length > 0 || lineGrowth > 0) {
+    state.pre_monitoring_task_count = Math.max(taskIds, report.cloud_assist.script_line_count);
+  } else if (newCommand) {
     events.push({ type: "cloud_assist_task", probableCause: "A Cloud Assistant command ran on this server as root",
       details: { task_ids: newTaskIds.slice(-20), task_count: Math.max(newTaskIds.length, lineGrowth) } });
   }
@@ -190,7 +342,8 @@ export function evaluateSecurityReport(previous: SecurityState, report: Security
   state.cloud_assist_lines = report.cloud_assist.script_line_count;
 
   // 2. SSH logins. Every IP starts unsafe: IPs already in the server's logs are saved as unsafe without an alert (the server
-  // may have been attacked before monitoring), and any later login from an unsafe or unknown IP alerts until an admin marks it safe.
+  // may have been attacked before monitoring), and any later login from an unsafe or unknown IP alerts. An IP nobody has decided on
+  // alerts once while its alert is open; one an admin marked unsafe alerts on every login.
   const known = new Map(loginIps);
   const loginIpUpdates: LoginIpUpdate[] = [];
   /** IPs delivered in this report's log history; a login from one of them in the same report is part of that history, not an alert. */
@@ -205,7 +358,9 @@ export function evaluateSecurityReport(previous: SecurityState, report: Security
     }
     state.login_history_at = now;
   }
-  const freshLogins = report.logins.filter((login) => login.at > (state.last_login_at ?? 0) && login.at <= now + 60_000 && isIP(login.ip))
+  // A login from before monitoring started can turn up late, when log rotation or the journal fallback moves it into view.
+  const loginsAfter = Math.max(state.last_login_at ?? 0, previous.baseline_at ?? 0);
+  const freshLogins = report.logins.filter((login) => login.at > loginsAfter && login.at <= now + 60_000 && isIP(login.ip))
     .map((login) => ({ ...login, ip: normalizeIp(login.ip) }));
   for (const login of freshLogins) state.last_login_at = Math.max(state.last_login_at ?? 0, login.at);
   const alerting = new Map<string, LoginIpStatus>();
@@ -213,7 +368,7 @@ export function evaluateSecurityReport(previous: SecurityState, report: Security
     loginIpUpdates.push({ ip: login.ip, status: firstReport ? "unsafe" : "new", source: firstReport ? "history" : "login",
       user: login.user, count: 1, first_at: login.at, last_at: login.at });
     if (firstReport) { if (!known.has(login.ip)) known.set(login.ip, "unsafe"); continue; }
-    if (historyIps.has(login.ip)) continue;
+    if (historyIps.has(login.ip) || alertedIps.has(login.ip)) continue;
     const status = known.get(login.ip);
     if (!isQuietLoginIpStatus(status)) alerting.set(login.ip, status ?? "new");
   }
@@ -225,34 +380,23 @@ export function evaluateSecurityReport(previous: SecurityState, report: Security
       details: { logins: alertLogins.slice(-10), ips: [...alerting.keys()], unsafe_ips: unsafe, login_count: alertLogins.length } });
   }
 
-  // 3. Listening ports: any port opened or closed after the baseline.
-  if (state.listening_ports !== null) {
-    const before = new Set(state.listening_ports), after = new Set(report.listening_ports);
-    const added = [...after].filter((port) => !before.has(port)), removed = [...before].filter((port) => !after.has(port));
-    if (added.length || removed.length) {
-      events.push({ type: "listening_ports_changed",
-        probableCause: added.length ? `New listening port: ${added.join(", ")}` : `Listening port closed: ${removed.join(", ")}`,
-        details: { ports_added: added, ports_removed: removed } });
-    }
+  // 3. Open ports.
+  const opened = checkPorts(state, report.listening_ports);
+  if (opened.length) {
+    events.push({ type: "listening_ports_changed", probableCause: `New port open to the network: ${opened.join(", ")}`, details: { ports_added: opened } });
   }
-  state.listening_ports = report.listening_ports;
 
-  // 5. Watched files: any edit, swap, permission or owner change, new file or removed file after the baseline.
-  const watchedFiles = Object.fromEntries(report.watched_files.files.map(({ path, ...stat }) => [path, stat]));
-  if (state.watched_files !== null) {
-    const changes = compareWatchedFiles(state.watched_files, watchedFiles);
-    if (changes.length) {
-      const first = changes[0]!;
-      events.push({ type: "file_changed",
-        probableCause: changes.length === 1 ? `File changed: ${first.path} (${first.changes.join(", ")})`
-          : `${changes.length} watched files changed, including ${first.path}`,
-        details: { changes: changes.slice(0, 20), change_count: changes.length } });
-    }
+  // 5. Watched files.
+  const changes = checkWatchedFiles(state, report.watched_files.files);
+  if (changes.length) {
+    const first = changes[0]!;
+    events.push({ type: "file_changed",
+      probableCause: changes.length === 1 ? `File changed: ${first.path} (${first.changes.join(", ")})`
+        : `${changes.length} watched files changed, including ${first.path}`,
+      details: { changes: changes.slice(0, 20), change_count: changes.length } });
   }
-  state.watched_files = watchedFiles;
 
-  state.challenges = [newChallenge, ...state.challenges].slice(0, 3);
-  return { state, challenge: newChallenge, events, loginIpUpdates, wantLoginHistory: state.login_history_at === null };
+  return { state, challenge: state.challenges[0] ?? newChallenge, events, loginIpUpdates, wantLoginHistory: state.login_history_at === null };
 }
 
 /** Drops events whose check is turned off for this agent. The state and login IPs are still kept, so data stays current. */
@@ -288,6 +432,22 @@ async function upsertLoginIp(connection: PoolConnection, agent: AgentIdentity, u
 }
 
 /**
+ * IPs named in a message that was sent, or is waiting to be sent, for the agent's open login alert. A message cancelled
+ * by maintenance or given up on does not count, so the team always hears about an IP at least once.
+ */
+async function listAlertedLoginIps(connection: PoolConnection, agentInternalId: string): Promise<string[]> {
+  const [rows] = await connection.execute<RowDataPacket[]>(
+    `SELECT o.payload_json FROM notification_outbox o INNER JOIN incidents i ON i.id = o.incident_id
+     WHERE i.agent_id = ? AND i.incident_type = 'unknown_login' AND i.status = 'open' AND i.is_delete = 0
+       AND o.channel = 'telegram' AND o.event_type = 'opened' AND o.status IN ('pending', 'sent') AND o.is_delete = 0`, [agentInternalId]);
+  return rows.flatMap((row) => {
+    const payload = (typeof row.payload_json === "string" ? safeJson(row.payload_json) : row.payload_json) as { details?: { ips?: unknown } } | null;
+    const ips = payload?.details?.ips;
+    return Array.isArray(ips) ? ips.filter((ip): ip is string => typeof ip === "string").map(normalizeIp) : [];
+  });
+}
+
+/**
  * Applies one security report inside the heartbeat transaction (the caller holds the agent lock).
  * @returns The next integrity challenge, and whether to ask the agent for its SSH log history.
  */
@@ -298,9 +458,12 @@ export async function processSecurityReport(connection: PoolConnection, agent: A
   const scriptBody = agentRows[0]?.script_body == null ? null : String(agentRows[0].script_body);
   const stateValue: unknown = agentRows[0]?.security_state_json ?? null;
   const [ipRows] = await connection.execute<RowDataPacket[]>(
-    "SELECT ip_address, status FROM project_login_ips WHERE project_id = ? AND is_delete = 0", [agent.projectInternalId]);
+    "SELECT ip_address, status, reviewed_at FROM project_login_ips WHERE project_id = ? AND is_delete = 0", [agent.projectInternalId]);
   const loginIps = new Map(ipRows.map((row) => [normalizeIp(String(row.ip_address)), row.status as LoginIpStatus]));
-  const evaluation = evaluateSecurityReport(readSecurityState(stateValue), report, scriptBody, loginIps, now);
+  const decidedIps = new Set(ipRows.filter((row) => !isUnreviewedLoginIp({ status: row.status as LoginIpStatus, reviewed_at: row.reviewed_at as number | null }))
+    .map((row) => normalizeIp(String(row.ip_address))));
+  const alertedIps = new Set(report.logins.length ? (await listAlertedLoginIps(connection, agent.agentInternalId)).filter((ip) => !decidedIps.has(ip)) : []);
+  const evaluation = evaluateSecurityReport(readSecurityState(stateValue), report, scriptBody, loginIps, now, undefined, alertedIps);
   for (const update of evaluation.loginIpUpdates) await upsertLoginIp(connection, agent, update, now);
   for (const event of alertingEvents(evaluation.events, readSecurityChecks(agentRows[0]?.security_checks_json ?? null))) {
     await recordSecurityEvent(connection, agent, event.type, event.probableCause, event.details, now);
