@@ -44,6 +44,13 @@ flock -n 9 || { echo "Another update is already running." >&2; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { echo "Working tree is not clean. Commit or preserve local changes before updating." >&2; exit 1; }
 git rev-parse --abbrev-ref '@{upstream}' >/dev/null
 
+# GitHub Actions logs in from a new IP on every deploy. Report that login as our own before an agent can report it, using
+# the build from the last deploy. A person's interactive session (SSH_TTY) is never recorded, and a failure only means one alert.
+record_login="dist/server/server/scripts/record-deploy-login.js"
+if [[ -n "${SSH_CONNECTION:-}" && -z "${SSH_TTY:-}" && -f "$record_login" ]]; then
+  node "$record_login" || true
+fi
+
 echo "This update briefly stops Server Monitor, installs/builds dependencies, and applies pending database migrations."
 
 phase="pull"

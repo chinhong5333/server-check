@@ -10,6 +10,7 @@ import {
   acceptCurrentScript, alertingEvents, compareWatchedFiles, CONFIRM_REPORTS, evaluateSecurityReport, readSecurityState, scriptBodyForIntegrity,
   type SecurityEvaluation, type SecurityState
 } from "../../src/server/services/security.js";
+import { isDeployLogin, isGithubRunnerIp, sshClientIp } from "../../src/server/services/deploy-login.js";
 import { sha256 } from "../../src/server/security/crypto.js";
 
 const NOW = 1_800_000_000_000;
@@ -101,6 +102,31 @@ describe("security report rules", () => {
     expect(again.loginIpUpdates).toHaveLength(2);
     expect(evaluate("198.51.100.7", "203.0.113.200").events).toMatchObject([{ type: "unknown_login",
       probableCause: "SSH login from a new IP (203.0.113.200)", details: { ips: ["203.0.113.200"], login_count: 1 } }]);
+  });
+
+  it("ignores only the login that started our own deploy, and alerts on any other login from that IP", () => {
+    const deploys = [{ ip: "198.51.100.7", deployed_at: NOW - 20_000 }];
+    const evaluate = (state: SecurityState, ip: string, at: number) => evaluateSecurityReport(state, report({ logins: [{ at, ip, user: "root", method: "publickey" }] }),
+      SCRIPT_BODY, noIps, NOW, "a".repeat(64), new Set(), deploys);
+    const deploy = evaluate(baseline(), "198.51.100.7", NOW - 22_000);
+    expect(deploy.events).toEqual([]);
+    expect(deploy.loginIpUpdates).toEqual([]);
+    // The record expires; a login already judged must not come back as new.
+    expect(evaluateSecurityReport(deploy.state, report({ logins: [{ at: NOW - 22_000, ip: "198.51.100.7", user: "root", method: "publickey" }] }),
+      SCRIPT_BODY, noIps, NOW, "a".repeat(64)).events).toEqual([]);
+    // Same IP after the deploy, the same IP long before it, and another IP at the same moment.
+    expect(evaluate(baseline(), "198.51.100.7", NOW - 10_000).events).toHaveLength(1);
+    expect(isDeployLogin({ ip: "198.51.100.7", at: NOW - 90_000 }, deploys)).toBe(false);
+    expect(evaluate(baseline(), "203.0.113.9", NOW - 22_000).events).toHaveLength(1);
+  });
+
+  it("accepts a deploy login only from an address GitHub publishes", () => {
+    const ranges = ["198.51.100.0/24", "2001:db8::/32", "not-a-range"];
+    expect(isGithubRunnerIp("198.51.100.7", ranges)).toBe(true);
+    expect(isGithubRunnerIp("2001:db8::5", ranges)).toBe(true);
+    expect(isGithubRunnerIp("203.0.113.9", ranges)).toBe(false);
+    expect(sshClientIp("198.51.100.7 51234 10.0.0.5 22")).toBe("198.51.100.7");
+    expect(sshClientIp(undefined)).toBeNull();
   });
 
   it("ignores a scheduled Cloud Assistant command that runs again and old IDs that a log rotation brings into view", () => {

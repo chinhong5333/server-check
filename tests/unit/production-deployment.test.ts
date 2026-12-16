@@ -17,7 +17,7 @@ describe("production deployment configuration", () => {
   });
 
   it("orders the update safely without an interactive confirmation", () => {
-    const commands = ['git pull --ff-only', 'pm2 stop "$app_name"', 'npm ci --include=dev --ignore-scripts=false',
+    const commands = ['node "$record_login" || true', 'git pull --ff-only', 'pm2 stop "$app_name"', 'npm ci --include=dev --ignore-scripts=false',
       'npm run migrate', 'pm2 startOrRestart', 'phase="readiness verification"', 'pm2 save'];
     const positions = commands.map(command => script.indexOf(command));
     expect(positions.every(position => position >= 0)).toBe(true);

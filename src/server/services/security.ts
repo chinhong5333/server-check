@@ -8,6 +8,7 @@ import {
 } from "../../shared/security.js";
 import { readSecurityChecks } from "./check-configuration.js";
 import { sha256 } from "../security/crypto.js";
+import { isDeployLogin, type DeployLogin } from "./deploy-login.js";
 import { recordAgentCondition, type AgentIdentity, type Condition } from "./incidents.js";
 
 type WatchedFileStat = Omit<SecurityReport["watched_files"]["files"][number], "path">;
@@ -309,10 +310,11 @@ function checkPorts(state: SecurityState, addresses: string[]): string[] {
  * The first report only records a baseline, so activity from before monitoring started never raises an alert.
  * @param loginIps The project's known login IPs (normalized) and their status.
  * @param alertedIps Undecided IPs the open login alert already told the team about; more logins from them stay quiet.
+ * @param deployLogins This application's own recent deploys; the one login that started each is neither listed nor alerted.
  */
 export function evaluateSecurityReport(previous: SecurityState, report: SecurityReport, scriptBody: string | null,
   loginIps: ReadonlyMap<string, LoginIpStatus>, now: number, newChallenge = randomBytes(32).toString("hex"),
-  alertedIps: ReadonlySet<string> = new Set()): SecurityEvaluation {
+  alertedIps: ReadonlySet<string> = new Set(), deployLogins: readonly DeployLogin[] = []): SecurityEvaluation {
   const state: SecurityState = structuredClone(previous);
   const events: SecurityEvaluation["events"] = [];
   const firstReport = state.baseline_at === null;
@@ -360,9 +362,10 @@ export function evaluateSecurityReport(previous: SecurityState, report: Security
   }
   // A login from before monitoring started can turn up late, when log rotation or the journal fallback moves it into view.
   const loginsAfter = Math.max(state.last_login_at ?? 0, previous.baseline_at ?? 0);
-  const freshLogins = report.logins.filter((login) => login.at > loginsAfter && login.at <= now + 60_000 && isIP(login.ip))
+  const unseenLogins = report.logins.filter((login) => login.at > loginsAfter && login.at <= now + 60_000 && isIP(login.ip))
     .map((login) => ({ ...login, ip: normalizeIp(login.ip) }));
-  for (const login of freshLogins) state.last_login_at = Math.max(state.last_login_at ?? 0, login.at);
+  for (const login of unseenLogins) state.last_login_at = Math.max(state.last_login_at ?? 0, login.at);
+  const freshLogins = unseenLogins.filter((login) => !isDeployLogin(login, deployLogins));
   const alerting = new Map<string, LoginIpStatus>();
   for (const login of freshLogins) {
     loginIpUpdates.push({ ip: login.ip, status: firstReport ? "unsafe" : "new", source: firstReport ? "history" : "login",
@@ -447,6 +450,13 @@ async function listAlertedLoginIps(connection: PoolConnection, agentInternalId: 
   });
 }
 
+/** Deploys of the last day. Each login is judged once, in the first report that carries it, so older ones are no longer needed. */
+async function listDeployLogins(connection: PoolConnection, now: number): Promise<DeployLogin[]> {
+  const [rows] = await connection.execute<RowDataPacket[]>(
+    "SELECT ip_address, deployed_at FROM deploy_logins WHERE is_delete = 0 AND deployed_at > ?", [now - 86_400_000]);
+  return rows.map((row) => ({ ip: normalizeIp(String(row.ip_address)), deployed_at: Number(row.deployed_at) }));
+}
+
 /**
  * Applies one security report inside the heartbeat transaction (the caller holds the agent lock).
  * @returns The next integrity challenge, and whether to ask the agent for its SSH log history.
@@ -463,7 +473,9 @@ export async function processSecurityReport(connection: PoolConnection, agent: A
   const decidedIps = new Set(ipRows.filter((row) => !isUnreviewedLoginIp({ status: row.status as LoginIpStatus, reviewed_at: row.reviewed_at as number | null }))
     .map((row) => normalizeIp(String(row.ip_address))));
   const alertedIps = new Set(report.logins.length ? (await listAlertedLoginIps(connection, agent.agentInternalId)).filter((ip) => !decidedIps.has(ip)) : []);
-  const evaluation = evaluateSecurityReport(readSecurityState(stateValue), report, scriptBody, loginIps, now, undefined, alertedIps);
+  // An IP an admin decided on keeps that decision: one marked unsafe alerts even if a deploy came from it.
+  const deployLogins = report.logins.length ? (await listDeployLogins(connection, now)).filter((deploy) => !decidedIps.has(deploy.ip)) : [];
+  const evaluation = evaluateSecurityReport(readSecurityState(stateValue), report, scriptBody, loginIps, now, undefined, alertedIps, deployLogins);
   for (const update of evaluation.loginIpUpdates) await upsertLoginIp(connection, agent, update, now);
   for (const event of alertingEvents(evaluation.events, readSecurityChecks(agentRows[0]?.security_checks_json ?? null))) {
     await recordSecurityEvent(connection, agent, event.type, event.probableCause, event.details, now);
