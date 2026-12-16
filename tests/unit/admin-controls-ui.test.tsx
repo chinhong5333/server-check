@@ -8,7 +8,7 @@ import { CancelPendingTelegram } from "../../src/client/components/CancelPending
 import { ProjectSortMode } from "../../src/client/components/ProjectSortMode";
 import { AdminManagement } from "../../src/client/components/AdminManagement";
 import { holdToConfirm } from "./helpers/hold-confirm";
-const projects = [{id:"one",name:"One"},{id:"two",name:"Two"}].map(project => ({...project,slug:project.id,healthy_agents:1,new_agents:0,warning_agents:0,critical_agents:0,stale_agents:0})) as ProjectSummary[];
+const projects = [{id:"one",name:"One"},{id:"two",name:"Two"}].map(project => ({...project,slug:project.id,healthy_agents:1,new_agents:0,warning_agents:0,critical_agents:0,security_alert_agents: 0,stale_agents:0})) as ProjectSummary[];
 beforeEach(() => { api.mockReset(); api.mockResolvedValue([]); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 

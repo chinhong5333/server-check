@@ -2,6 +2,7 @@ import { AlertTriangle, BellRing, CircleX, Clock3, RadioTower, Timer } from "luc
 import { useEffect, useState, type ReactNode } from "react";
 import type { AgentHealthSnapshot, AgentSummary } from "../../shared/contracts";
 import { HEARTBEAT_GRACE_SECONDS, heartbeatDeadline, isHeartbeatOverdue } from "../../shared/heartbeat";
+import { UNSAFE_IPS_CAUSE } from "../../shared/security";
 import { durationLabel, formatDateTime, formatLatency, serverUptimeText } from "../lib/format";
 import { agentStateCause } from "./AgentStateDisplay";
 import { StatusBadge } from "./StatusBadge";
@@ -103,12 +104,14 @@ export function statusNotice(agent: SummaryAgent, summary: ReturnType<typeof hea
   }
 
   if (!summary.cause || summary.status === "healthy" || summary.status === "new") return null;
+  // These wait for a person in Security Checks; no message is waiting to be sent.
+  const needsReview = summary.status === "security_alert" || summary.cause === UNSAFE_IPS_CAUSE;
   return {
     tone: summary.status === "warning" || summary.status === "stale" ? "warning" : "critical",
-    title: summary.status === "stale" ? t("Telemetry Is Stale") : t("Agent Requires Attention"),
+    title: summary.status === "stale" ? t("Telemetry Is Stale") : summary.status === "security_alert" ? t("Security Alert") : t("Agent Requires Attention"),
     message: t(summary.cause),
     diagnostic: null,
-    delivery: t("Alert Queued")
+    delivery: needsReview ? t("Needs Review") : t("Alert Queued")
   };
 }
 

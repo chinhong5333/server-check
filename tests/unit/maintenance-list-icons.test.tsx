@@ -6,7 +6,7 @@ import type { ProjectSummary } from "../../src/shared/contracts";
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("../../src/client/api", () => ({ apiFetch }));
 import { ProjectCard } from "../../src/client/components/ProjectCard";
-const project: ProjectSummary = { id: "1", name: "Production", slug: "prod", healthy_agents: 8, new_agents: 0, warning_agents: 0, critical_agents: 0, stale_agents: 0,
+const project: ProjectSummary = { id: "1", name: "Production", slug: "prod", healthy_agents: 8, new_agents: 0, warning_agents: 0, critical_agents: 0, security_alert_agents: 0, stale_agents: 0,
   maintenance: { status: "active", scope: "project" }, agents_preview: [{id:"10",server_name:"API",status:"healthy",maintenance:{status:"scheduled",scope:"agent"}}] };
 afterEach(cleanup);
 it("shows compact project/agent markers and retains maintenance in the full roster modal", async () => {

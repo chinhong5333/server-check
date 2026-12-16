@@ -21,6 +21,7 @@ const { apiFetchMock, projectFixture, healthyProjectFixture, reloadProjectsMock 
     new_agents: 0,
     warning_agents: 0,
     critical_agents: 0,
+    security_alert_agents: 0,
     stale_agents: 1
   } satisfies ProjectSummary,
   healthyProjectFixture: {
@@ -32,6 +33,7 @@ const { apiFetchMock, projectFixture, healthyProjectFixture, reloadProjectsMock 
     new_agents: 0,
     warning_agents: 0,
     critical_agents: 0,
+    security_alert_agents: 0,
     stale_agents: 0
   } satisfies ProjectSummary,
   reloadProjectsMock: vi.fn()

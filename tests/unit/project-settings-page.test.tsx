@@ -19,6 +19,7 @@ const { apiFetchMock, projectFixture, reloadProjectsMock } = vi.hoisted(() => ({
     new_agents: 0,
     warning_agents: 0,
     critical_agents: 0,
+    security_alert_agents: 0,
     stale_agents: 0
   } satisfies ProjectSummary,
   reloadProjectsMock: vi.fn()

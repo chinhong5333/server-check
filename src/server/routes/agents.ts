@@ -2,6 +2,7 @@ import { Router, type Request } from "express";
 import type { RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
 import { agentHealthSnapshotSchema, databaseHealthSchema, type LastAliveDatabaseHealth } from "../../shared/contracts.js";
+import { AGENT_CAUSE_SQL, AGENT_STATUS_SQL } from "../services/agent-status.js";
 import { readAgentChecks } from "../services/check-configuration.js";
 import type {
   AgentIncidentLog,
@@ -190,7 +191,7 @@ export function createAgentsRouter(config: AppConfig): Router {
 
       const [agentRows] = await getPool(config).execute<AgentRow[]>(
         `SELECT a.id, a.public_id, a.server_name, a.health_api_url, a.check_configuration_json,
-                a.last_service_checks_json, a.status, a.probable_cause,
+                a.last_service_checks_json, ${AGENT_STATUS_SQL} AS status, ${AGENT_CAUSE_SQL} AS probable_cause,
                 a.last_heartbeat_at, a.last_metrics_at, a.agent_version,
                 a.last_uptime_seconds, a.last_uptime_received_at,
                 a.heartbeat_interval_seconds, a.middleware_failure_count,

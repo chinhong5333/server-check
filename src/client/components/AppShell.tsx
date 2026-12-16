@@ -51,7 +51,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigationVisible = desktopNavigation || menuOpen;
   const projectAgentTotal = selectedProject
     ? selectedProject.healthy_agents + selectedProject.new_agents + selectedProject.warning_agents
-      + selectedProject.critical_agents + selectedProject.stale_agents
+      + selectedProject.critical_agents + selectedProject.security_alert_agents + selectedProject.stale_agents
     : 0;
 
   useEffect(() => {

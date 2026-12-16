@@ -20,7 +20,7 @@ import { AgentForm, SECTION_ICONS } from "../components/AgentForm";
 import { agentStateCauseText } from "../components/AgentStateDisplay";
 import { StatusBadge } from "../components/StatusBadge";
 import { AgentRosterChecks } from "../components/AgentRosterChecks";
-import { AgentRosterSecurity, openSecurityAlerts } from "../components/AgentRosterSecurity";
+import { AgentRosterSecurity } from "../components/AgentRosterSecurity";
 import { AgentActionsMenu } from "../components/AgentActionsMenu";
 import { AgentScriptSetup } from "../components/AgentScriptSetup";
 import { EmptyState, ErrorState, InlineLoader, PageSkeleton } from "../components/Feedback";
@@ -489,9 +489,8 @@ export function InstallAgentPage() {
         </ModalDialog>
   </> : null;
 
-  // An open security alert puts an agent under Attention even though its status (server health) stays Healthy,
-  // and such agents sort with the others that need attention.
-  const needsAttention = (agent: AgentSummary) => agent.status !== "healthy" || openSecurityAlerts(agent) > 0;
+  // Agents that need attention sort first; an open security alert counts, because it sets its own status.
+  const needsAttention = (agent: AgentSummary) => agent.status !== "healthy";
   const registeredAgents = [...(agents.data ?? [])].sort((left, right) => Number(needsAttention(right)) - Number(needsAttention(left)));
   const rosterSearch = searchParams.get("agent_search") ?? "";
   const rosterFilter = searchParams.get("agent_filter") ?? "all";

@@ -289,11 +289,17 @@ function SecurityGroups({ agentId, data, canManage, onChanged, onTurnOn }: {
   </div>;
 }
 
-/** @param onTurnOn Opens Manage on its Checks tab; shown on checks that are off when the user may edit the agent. */
-export function AgentSecurity({ agentId, canManage, onTurnOn }: { agentId: string; canManage: boolean; onTurnOn?: () => void }) {
+/**
+ * @param onAlertsChanged Runs after an alert or login IP is reviewed, so the page's agent status follows at once.
+ * @param onTurnOn Opens Manage on its Checks tab; shown on checks that are off when the user may edit the agent.
+ */
+export function AgentSecurity({ agentId, canManage, onAlertsChanged, onTurnOn }: {
+  agentId: string; canManage: boolean; onAlertsChanged?: () => void; onTurnOn?: () => void;
+}) {
   const load = useCallback(() => apiFetch<AgentSecurityResponse>(`/api/v1/agents/${agentId}/security`), [agentId]);
   const resource = useApiResource<AgentSecurityResponse>(`agent-security:${agentId}`, load, { refreshIntervalMs: FAST_REFRESH_INTERVAL_MS });
   const data = resource.data;
+  const changed = () => { resource.reload(); onAlertsChanged?.(); };
   return (
     <section className="agent-health-checks agent-security" aria-labelledby="agent-security-title">
       <div className="section-heading"><div><h2 id="agent-security-title">{t("Security Checks")}</h2>
@@ -317,8 +323,8 @@ export function AgentSecurity({ agentId, canManage, onTurnOn }: { agentId: strin
         <strong>{t("Needs Agent 1.6.0")}</strong>
         <p>{t("This server runs an older agent. Rotate the secret and install the new script to turn on security checks.")}</p>
       </div> : null}
-      {data ? <SecurityAlerts agentId={agentId} events={data.open_events} canManage={canManage} onChanged={resource.reload} /> : null}
-      {data ? <SecurityGroups agentId={agentId} data={data} canManage={canManage} onChanged={resource.reload} onTurnOn={canManage ? onTurnOn : undefined} /> : null}
+      {data ? <SecurityAlerts agentId={agentId} events={data.open_events} canManage={canManage} onChanged={changed} /> : null}
+      {data ? <SecurityGroups agentId={agentId} data={data} canManage={canManage} onChanged={changed} onTurnOn={canManage ? onTurnOn : undefined} /> : null}
     </section>
   );
 }

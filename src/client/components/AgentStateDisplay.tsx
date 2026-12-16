@@ -7,6 +7,7 @@ const statusFallback: Record<AgentSummary["status"], string | null> = {
   new: "Awaiting First Heartbeat",
   warning: "Warning condition detected",
   critical: "Critical condition detected",
+  security_alert: "A security alert is waiting for review",
   stale: "Monitoring data is stale"
 };
 

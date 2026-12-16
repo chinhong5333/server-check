@@ -18,7 +18,7 @@ const preview = [
 ];
 const project: ProjectSummary = {
   id: "project-1", name: "Coincat Server (Production)", slug: "coincat-server",
-  healthy_agents: 8, new_agents: 1, warning_agents: 1, critical_agents: 1, stale_agents: 1,
+  healthy_agents: 8, new_agents: 1, warning_agents: 1, critical_agents: 1, security_alert_agents: 0, stale_agents: 1,
   agents_preview: preview
 };
 const fullRoster = [...preview, ...Array.from({ length: 6 }, (_, index) => ({
@@ -49,6 +49,14 @@ describe("Project card agent preview", () => {
     await waitFor(() => expect(within(dialog).getAllByRole("listitem")).toHaveLength(12));
     fireEvent.click(within(dialog).getByRole("button", { name: "Close All Agents" }));
     await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it("counts security alerts as their own status that needs attention", () => {
+    showCard({ ...project, warning_agents: 0, critical_agents: 0, stale_agents: 0, security_alert_agents: 2, agents_preview: [] });
+    const card = screen.getByRole("article", { name: project.name });
+    expect(within(card).getByText("2 Security Alert")).toBeInTheDocument();
+    expect(within(card).getByText("2 agents need attention.")).toBeInTheDocument();
+    expect(within(card).getByLabelText("Total Agents: 11")).toBeInTheDocument();
   });
 
   it("shows all six agents without a View All tile when the project has exactly six", () => {

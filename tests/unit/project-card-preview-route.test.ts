@@ -25,10 +25,10 @@ describe("Project list agent previews", () => {
     execute.mockResolvedValueOnce([[{ project_id: "1", agent_id: null, starts_at: 0 }]]);
     query.mockResolvedValueOnce([[{
       id: "1", public_id: "project-1", name: "Coincat", slug: "coincat",
-      healthy_agents: "3", new_agents: "1", warning_agents: "1", critical_agents: "1", stale_agents: "0"
+      healthy_agents: "3", new_agents: "1", warning_agents: "1", critical_agents: "1", security_alert_agents: "0", stale_agents: "0"
     }, {
       id: "2", public_id: "project-2", name: "Empty", slug: "empty",
-      healthy_agents: "0", new_agents: "0", warning_agents: "0", critical_agents: "0", stale_agents: "0"
+      healthy_agents: "0", new_agents: "0", warning_agents: "0", critical_agents: "0", security_alert_agents: "0", stale_agents: "0"
     }]]).mockResolvedValueOnce([[...Array.from({ length: 6 }, (_, index) => ({
       id: String(index + 1), project_id: "1", public_id: `agent-${index + 1}`, server_name: `agent-${index + 1}`,
       status: (["critical", "warning", "new", "healthy", "healthy", "healthy"] as const)[index]
@@ -44,7 +44,7 @@ describe("Project list agent previews", () => {
     expect(response.body[1].agents_preview).toEqual([]);
     expect(query.mock.calls[1][0]).toContain("ROW_NUMBER() OVER");
     expect(query.mock.calls[1][0]).toContain("preview_rank <= 6");
-    expect(query.mock.calls[1][0]).toContain("a.created_at DESC");
+    expect(query.mock.calls[1][0]).toContain("created_at DESC");
   });
 
   it("skips the preview query when there are no active projects", async () => {

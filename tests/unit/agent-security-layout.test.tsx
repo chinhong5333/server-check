@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentSecurityResponse } from "../../src/shared/security";
 
-import { holdToConfirm } from "./helpers/hold-confirm";
 
 const apiFetch = vi.fn();
 vi.mock("../../src/client/api", () => ({ apiFetch: (...args: unknown[]) => apiFetch(...args) }));
@@ -24,7 +23,7 @@ const security: AgentSecurityResponse = {
   open_events: [{ id: "e1", incident_type: "unknown_login", severity: "critical", probable_cause: "SSH login from a new IP (198.51.100.7)",
     details: { ips: ["198.51.100.7"] }, opened_at: now, updated_at: now }],
   login_history_learned_at: now,
-  login_ips: [{ id: "ip1", ip_address: "198.51.100.7", status: "new", source: "login", label: "", login_count: 1, last_user: "root",
+  login_ips: [{ id: "ip1", ip_address: "198.51.100.7", country_code: "MY", status: "new", source: "login", label: "", login_count: 1, last_user: "root",
     last_server_name: null, first_seen_at: now, last_seen_at: now, reviewed_at: null }],
   checks: { ssh_logins: true, watched_files: true, listening_ports: true, cloud_assist: true, agent_self_check: true }
 };
@@ -129,14 +128,16 @@ describe("SSH login IP list", () => {
     apiFetch.mockResolvedValue({ ...security, open_events: [], login_ips: [historyIp] });
     render(<ToastProvider><AgentSecurity agentId={agentId} canManage /></ToastProvider>);
     const access = await screen.findByRole("region", { name: "Access" });
+    // Short line: where, how often, when. The rest stays in the tooltip.
+    const details = within(access).getByTitle(/From Server Logs, Not Reviewed · root/);
+    expect(details).toHaveTextContent(/^Malaysia 1 Login · \w{3} \d{1,2}, \d{1,2}:\d{2}\s[AP]M$/);
     fireEvent.click(within(access).getByRole("button", { name: "Show SSH Logins Guide" }));
     expect(screen.getByRole("dialog", { name: "SSH Logins Guide" })).toHaveTextContent(/start unsafe/);
     expect(within(access).getByRole("button", { name: "Mark 192.0.2.10 Safe" })).toBeInTheDocument();
     expect(within(access).getByRole("button", { name: "Mark 192.0.2.10 Unsafe" })).toBeInTheDocument();
   });
 
-  it("removes an IP only after a question and a hold-to-confirm step", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+  it("removes an IP with one click after the question, with no hold step", async () => {
     const onChanged = vi.fn();
     apiFetch.mockResolvedValue(undefined);
     render(<ToastProvider><LoginIpList agentId={agentId} loginIps={security.login_ips} learnedAt={now} canManage onChanged={onChanged}
@@ -144,13 +145,10 @@ describe("SSH login IP list", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove 198.51.100.7" }));
     const dialog = screen.getByRole("dialog", { name: "Remove IP Address" });
     expect(dialog).toHaveTextContent("198.51.100.7");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
-    expect(screen.getByRole("heading", { name: "Confirm Removal" })).toBeInTheDocument();
     expect(apiFetch).not.toHaveBeenCalled();
-    holdToConfirm(screen.getByRole("button", { name: "Confirm Remove" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
     expect(apiFetch).toHaveBeenCalledWith(`/api/v1/agents/${agentId}/login-ips/ip1`, { method: "DELETE" });
-    vi.useRealTimers();
   });
 
   it("offers Show All for a group longer than five IPs and toggles it", () => {

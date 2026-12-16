@@ -14,7 +14,7 @@ import { useProjects } from "../projects/ProjectProvider";
 import { t } from "../i18n";
 
 function agentCountFor(project: ProjectSummary): number {
-  return project.healthy_agents + project.new_agents + project.warning_agents + project.critical_agents + project.stale_agents;
+  return project.healthy_agents + project.new_agents + project.warning_agents + project.critical_agents + project.security_alert_agents + project.stale_agents;
 }
 
 /** Rename and Delete sit in the ⋯ menu; focus returns to that menu button when their dialogs close. */

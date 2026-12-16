@@ -59,13 +59,13 @@ describe("agent roster API", () => {
     expect(sql).toContain("a.project_id = ? AND a.is_delete = 0");
   });
   it("summarises open security alerts per check and the FTP warning, and null before agent 1.6.0 reports", async () => {
-    overrides = { security_reported: 1, ftp_open: 1 };
+    overrides = { security_reported: 1, ftp_open: 1, unsafe_ips: 1 };
     const base = execute.getMockImplementation()!;
-    execute.mockImplementation(async (sql: string, params?: unknown[]) => sql.includes("FROM incidents")
+    execute.mockImplementation(async (sql: string, params?: unknown[]) => sql.includes("FROM incidents i")
       ? [[{ agent_id: "2", incident_type: "unknown_login", open_count: 2 }, { agent_id: "2", incident_type: "file_changed", open_count: 1 }], []]
       : base(sql, params));
     const reported = await request(app()).get("/project-1/agents");
-    expect(reported.body[0].security).toEqual({ open_alerts: { ssh_logins: 2, watched_files: 1 }, warnings: ["listening_ports"] });
+    expect(reported.body[0].security).toEqual({ open_alerts: { ssh_logins: 2, watched_files: 1 }, warnings: ["listening_ports", "ssh_logins"] });
     overrides = { security_reported: 0, ftp_open: null };
     const notReported = await request(app()).get("/project-1/agents");
     expect(notReported.body[0].security).toBeNull();

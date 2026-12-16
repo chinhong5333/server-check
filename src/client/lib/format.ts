@@ -120,6 +120,18 @@ export function formatDateTime(value: number | null | undefined): string {
   }).format(new Date(value));
 }
 
+/** Date and time without seconds, and with the year only when it is not this year: "Dec 15, 11:00 PM". */
+export function formatCompactDateTime(value: number, now = Date.now()): string {
+  const year = new Date(value).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" as const;
+  return new Intl.DateTimeFormat(intlLocale, { year, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(value));
+}
+
+const countryNames = perLocale(() => new Intl.DisplayNames([intlLocale], { type: "region" }));
+/** Country name in the page language from a two-letter code. */
+export function formatCountry(code: string): string {
+  return countryNames().of(code) ?? code;
+}
+
 /** Clock time only, for deadlines that fall within the same day as the reading. */
 export function formatTime(value: number | null | undefined): string {
   if (!valid(value)) return t("Never");

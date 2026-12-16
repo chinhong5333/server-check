@@ -62,6 +62,16 @@ describe("Merged heartbeat summary", () => {
     expect(screen.getByText("Receiving Heartbeats")).toBeInTheDocument();
     expect(screen.getByRole("timer")).toHaveTextContent("2 Minutes 30 Seconds");
   });
+  it("names an open security alert, and lets a missed heartbeat outrank it", () => {
+    const alerting = { ...agent, status: "security_alert" as const, probable_cause: "SSH login from a new IP (198.51.100.7)" };
+    const view = render(<AgentHeartbeatSummary agent={alerting} help={null} />);
+    expect(screen.getAllByText("Security Alert")).toHaveLength(2);
+    expect(screen.getByText("SSH login from a new IP (198.51.100.7)")).toBeInTheDocument();
+    expect(screen.getByText("Needs Review")).toBeInTheDocument();
+    view.rerender(<AgentHeartbeatSummary agent={{ ...alerting, heartbeat_interval_seconds: 120 }} help={null} />);
+    expect(screen.getByText("Critical")).toBeInTheDocument();
+    expect(screen.queryByText("Security Alert")).not.toBeInTheDocument();
+  });
   it("does not hide a failing health check when the heartbeat is on time", () => {
     render(<AgentHeartbeatSummary agent={{ ...agent, status: "critical", probable_cause: "The middleware API did not return HTTP 200" }} help={null} />);
     expect(screen.getByText("Critical")).toBeInTheDocument();

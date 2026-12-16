@@ -33,6 +33,7 @@ import { SECURITY_EVENT_CHECK, SECURITY_EVENT_TYPES, type SecurityCheckKey } fro
 import { preferredMaintenance, readMaintenanceIndicators } from "../services/maintenance.js";
 import { createAgentCredential, sha256 } from "../security/crypto.js";
 import { scriptBodyForIntegrity } from "../services/security.js";
+import { AGENT_CAUSE_SQL, AGENT_STATUS_SQL, statusOrderSql, UNSAFE_IPS_SQL } from "../services/agent-status.js";
 import {
   APACHE_AUTO_DETECT_LABEL,
   agentCronEntry,
@@ -50,6 +51,7 @@ interface ProjectRow extends RowDataPacket {
   new_agents: number;
   warning_agents: number;
   critical_agents: number;
+  security_alert_agents: number;
   stale_agents: number;
 }
 
@@ -75,6 +77,7 @@ interface AgentRow extends RowDataPacket {
   security_checks_json: unknown;
   security_reported: number;
   ftp_open: number | null;
+  unsafe_ips: number | null;
   status: AgentSummary["status"];
   probable_cause: string | null;
   last_heartbeat_at: string | null;
@@ -209,13 +212,14 @@ export function createProjectsRouter(config: AppConfig): Router {
       const [rows] = await getPool(config).query<ProjectRow[]>(
         `SELECT
            p.id, p.public_id, p.name, p.slug,
-           SUM(CASE WHEN a.status = 'healthy' AND a.is_delete = 0 THEN 1 ELSE 0 END) AS healthy_agents,
-           SUM(CASE WHEN a.status = 'new' AND a.is_delete = 0 THEN 1 ELSE 0 END) AS new_agents,
-           SUM(CASE WHEN a.status = 'warning' AND a.is_delete = 0 THEN 1 ELSE 0 END) AS warning_agents,
-           SUM(CASE WHEN a.status = 'critical' AND a.is_delete = 0 THEN 1 ELSE 0 END) AS critical_agents,
-           SUM(CASE WHEN a.status = 'stale' AND a.is_delete = 0 THEN 1 ELSE 0 END) AS stale_agents
+           COALESCE(SUM(agent.status = 'healthy'), 0) AS healthy_agents,
+           COALESCE(SUM(agent.status = 'new'), 0) AS new_agents,
+           COALESCE(SUM(agent.status = 'warning'), 0) AS warning_agents,
+           COALESCE(SUM(agent.status = 'critical'), 0) AS critical_agents,
+           COALESCE(SUM(agent.status = 'security_alert'), 0) AS security_alert_agents,
+           COALESCE(SUM(agent.status = 'stale'), 0) AS stale_agents
          FROM projects p
-         LEFT JOIN agents a ON a.project_id = p.id
+         LEFT JOIN (SELECT a.project_id, ${AGENT_STATUS_SQL} AS status FROM agents a WHERE a.is_delete = 0) agent ON agent.project_id = p.id
          WHERE p.is_delete = 0
          GROUP BY p.id
          ORDER BY p.sort_order ASC, p.name ASC, p.id ASC`
@@ -228,15 +232,14 @@ export function createProjectsRouter(config: AppConfig): Router {
         const [previewRows] = await getPool(config).query<ProjectAgentPreviewRow[]>(
           `SELECT id, project_id, public_id, server_name, status
            FROM (
-             SELECT a.id, a.project_id, a.public_id, a.server_name, a.status,
-                    ROW_NUMBER() OVER (PARTITION BY a.project_id ORDER BY
-                      CASE a.status
-                        WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 WHEN 'stale' THEN 2
-                        WHEN 'new' THEN 3 WHEN 'healthy' THEN 4 ELSE 5 END,
-                      a.created_at DESC, a.id DESC) AS preview_rank
-             FROM agents a
-             INNER JOIN projects p ON p.id = a.project_id AND p.is_delete = 0
-             WHERE a.is_delete = 0
+             SELECT id, project_id, public_id, server_name, status,
+                    ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY ${statusOrderSql("status")}, created_at DESC, id DESC) AS preview_rank
+             FROM (
+               SELECT a.id, a.project_id, a.public_id, a.server_name, a.created_at, ${AGENT_STATUS_SQL} AS status
+               FROM agents a
+               INNER JOIN projects p ON p.id = a.project_id AND p.is_delete = 0
+               WHERE a.is_delete = 0
+             ) listed
            ) ranked
            WHERE preview_rank <= 6
            ORDER BY project_id, preview_rank`
@@ -272,6 +275,7 @@ export function createProjectsRouter(config: AppConfig): Router {
         new_agents: Number(row.new_agents),
         warning_agents: Number(row.warning_agents),
         critical_agents: Number(row.critical_agents),
+        security_alert_agents: Number(row.security_alert_agents),
         stale_agents: Number(row.stale_agents)
       }));
       response.status(200).json(projects);
@@ -634,9 +638,11 @@ export function createProjectsRouter(config: AppConfig): Router {
       const now = Date.now();
       const project = await findProject(config, request.params.project_id);
       const [rows] = await getPool(config).execute<AgentRow[]>(
-        `SELECT a.id, a.public_id, a.server_name, a.health_api_url, a.check_configuration_json, a.security_checks_json, a.status, a.probable_cause,
+        `SELECT a.id, a.public_id, a.server_name, a.health_api_url, a.check_configuration_json, a.security_checks_json,
+                ${AGENT_STATUS_SQL} AS status, ${AGENT_CAUSE_SQL} AS probable_cause,
                 a.last_security_at IS NOT NULL AS security_reported,
                 JSON_SEARCH(a.last_security_json, 'one', '%:21', NULL, '$.listening_ports') IS NOT NULL AS ftp_open,
+                ${UNSAFE_IPS_SQL} AS unsafe_ips,
                 a.last_heartbeat_at, a.last_metrics_at, a.agent_version,
                 a.last_uptime_seconds, a.last_uptime_received_at, a.last_service_checks_json,
                 a.last_ram_available_percent, a.last_disk_available_percent,
@@ -651,7 +657,7 @@ export function createProjectsRouter(config: AppConfig): Router {
            SELECT m.id FROM metric_samples m WHERE m.agent_id = a.id
              AND m.received_at = a.last_heartbeat_at AND m.is_delete = 0 ORDER BY m.id DESC LIMIT 1)
          WHERE a.project_id = ? AND a.is_delete = 0
-         ORDER BY FIELD(a.status, 'critical', 'warning', 'stale', 'new', 'healthy'), a.server_name ASC`,
+         ORDER BY ${statusOrderSql(AGENT_STATUS_SQL)}, a.server_name ASC`,
         [project.id]
       );
       const maintenance = await readMaintenanceIndicators(getPool(config), [String(project.id)], now);
@@ -677,7 +683,7 @@ export function createProjectsRouter(config: AppConfig): Router {
         checks: readAgentChecks(row.check_configuration_json),
         security_checks: readSecurityChecks(row.security_checks_json),
         security: Number(row.security_reported)
-          ? { open_alerts: openAlerts.get(String(row.id)) ?? {}, warnings: Number(row.ftp_open) ? ["listening_ports"] : [] }
+          ? { open_alerts: openAlerts.get(String(row.id)) ?? {}, warnings: [...(Number(row.ftp_open) ? ["listening_ports" as const] : []), ...(Number(row.unsafe_ips) ? ["ssh_logins" as const] : [])] }
           : null,
         status: row.status,
         probable_cause: row.probable_cause,

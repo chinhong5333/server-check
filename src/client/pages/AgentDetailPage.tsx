@@ -3,7 +3,7 @@ import { NotificationGroupBar } from "../components/NotificationGroup";
 import { ArrowLeft, CircleHelp, ExternalLink, Link2, Server, X } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { DEFAULT_AGENT_CHECKS, type AgentChecks, type AgentHealthSnapshot, type AgentIncidentLog, type DatabaseHealthSnapshot, type LastAliveDatabaseHealth, type TelegramDeliverySummary } from "../../shared/contracts";
+import { DEFAULT_AGENT_CHECKS, type AgentChecks, type AgentHealthSnapshot, type AgentStatus, type AgentIncidentLog, type DatabaseHealthSnapshot, type LastAliveDatabaseHealth, type TelegramDeliverySummary } from "../../shared/contracts";
 import { AgentHealthChecks } from "../components/AgentHealthChecks";
 import { CopyButton } from "../components/CopyButton";
 import { ManageAgentButton } from "../components/ManageAgentButton";
@@ -68,7 +68,7 @@ interface HistoryResponse {
     health_api_url: string | null;
     checks?: AgentChecks;
     service_health?: AgentHealthSnapshot | null;
-    status: "new" | "healthy" | "warning" | "critical" | "stale";
+    status: AgentStatus;
     probable_cause: string | null;
     last_heartbeat_at: number | null;
     last_metrics_at: number | null;
@@ -125,11 +125,15 @@ const serverStateDefinitions = [
   },
   {
     status: "warning",
-    get description() { return t("A resource threshold was reached, a web server's status is unknown, or a middleware failure is awaiting the configured consecutive-failure count."); }
+    get description() { return t("A resource threshold was reached, a web server's status is unknown, a middleware failure is awaiting the configured consecutive-failure count, or SSH Logins lists an IP that is not marked safe."); }
   },
   {
     status: "critical",
     get description() { return t("A heartbeat is overdue, the middleware API has a confirmed unhealthy incident, a reported database status is not alive, or a monitored Apache/Nginx service is inactive."); }
+  },
+  {
+    status: "security_alert",
+    get description() { return t("A security check found something nobody has acknowledged yet, such as a changed file, a new open port or a login from a new IP. It clears once every security alert is acknowledged."); }
   },
   {
     status: "stale",
@@ -445,7 +449,7 @@ export function AgentDetailPage() {
           }
         }} />
 
-      <AgentSecurity agentId={agent.id} canManage={hasPermission(user, "edit_agent_settings")} onTurnOn={() => setOpenChecks((count) => count + 1)} />
+      <AgentSecurity agentId={agent.id} canManage={hasPermission(user, "edit_agent_settings")} onAlertsChanged={resource.reload} onTurnOn={() => setOpenChecks((count) => count + 1)} />
 
       {/* Ver 2 shows the Middleware API URL inside its health-check card instead. */}
       {v2 ? null : scriptConfiguration}

@@ -349,13 +349,21 @@ export interface ProjectSummary {
   new_agents: number;
   warning_agents: number;
   critical_agents: number;
+  security_alert_agents: number;
   stale_agents: number;
 }
+
+/**
+ * critical: the server or a service is down. security_alert: a security alert is open and nobody has acknowledged it.
+ * warning, stale and new describe the last report. When several apply, the first one in this order shows:
+ * critical, security_alert, warning, stale, new, healthy.
+ */
+export type AgentStatus = "new" | "healthy" | "warning" | "critical" | "stale" | "security_alert";
 
 export interface ProjectAgentPreview {
   id: string;
   server_name: string;
-  status: "new" | "healthy" | "warning" | "critical" | "stale";
+  status: AgentStatus;
   maintenance?: MaintenanceIndicator | null;
 }
 
@@ -414,7 +422,7 @@ export interface AgentSummary {
   security_checks?: SecurityChecks;
   /** Open security alerts and warnings for the roster; null until agent 1.6.0 reports, absent from older servers. */
   security?: AgentSecuritySummary | null;
-  status: "new" | "healthy" | "warning" | "critical" | "stale";
+  status: AgentStatus;
   probable_cause: string | null;
   last_heartbeat_at: number | null;
   last_metrics_at: number | null;

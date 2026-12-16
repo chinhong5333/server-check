@@ -17,6 +17,7 @@ describe("agent state presentation", () => {
     ["warning", null, "Warning condition detected"],
     ["critical", null, "Critical condition detected"],
     ["stale", null, "Monitoring data is stale"],
+    ["security_alert", "File changed: /etc/passwd (content)", "File changed: /etc/passwd (content)"],
     ["critical", "RAM usage reached 98%", "RAM usage reached 98%"],
     ["warning", "No active condition", "Warning condition detected"]
   ] as const)("maps %s with %s to %s", (status, probableCause, expected) => {

@@ -1,10 +1,9 @@
-import { BellRing, CheckCheck, ChevronDown, Clock3, ChevronUp, CircleAlert, CircleCheck, CircleDashed, CircleX, Globe, LogIn, Plus, ShieldCheck, ShieldX, Trash2, TriangleAlert, User, X, type LucideIcon } from "lucide-react";
+import { BellRing, CheckCheck, ChevronDown, Clock3, ChevronUp, CircleAlert, CircleCheck, CircleDashed, CircleX, Globe, LogIn, Plus, ShieldCheck, ShieldX, Trash2, User, X, type LucideIcon } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createLoginIpBodySchema, type AgentSecurityResponse, type LoginIp, type LoginIpDecision, type LoginIpStatus } from "../../shared/security";
 import { apiFetch } from "../api";
-import { formatDateTime, formatRelativeTime } from "../lib/format";
+import { formatCompactDateTime, formatCountry, formatDateTime, formatRelativeTime } from "../lib/format";
 import { t } from "../i18n";
-import { HoldConfirmButton } from "./HoldConfirmButton";
 import { ModalDialog } from "./ModalDialog";
 import { useToast } from "./ToastProvider";
 
@@ -20,8 +19,21 @@ const STATUS_VIEW: Record<LoginIpStatus, { label: () => string; tone: string; Ic
   safe: { label: () => t("Safe"), tone: "healthy", Icon: CircleCheck }
 };
 
-function describe(entry: LoginIp): string {
+const location = (entry: LoginIp): string => entry.country_code ? formatCountry(entry.country_code) : t("Unknown Location");
+
+/** What decides whether an IP is yours, after its country badge: your note, how often it logs in and when it last did. */
+function summarize(entry: LoginIp): string {
   const parts: string[] = [];
+  if (entry.label) parts.push(entry.label);
+  if (entry.login_count > 0) parts.push(entry.login_count === 1 ? t("1 Login") : t("{0} Logins", entry.login_count));
+  parts.push(entry.last_seen_at ? formatCompactDateTime(entry.last_seen_at) : t("No Logins Yet"));
+  // On phones the line wraps between parts, never inside a date or a count. A note can be long, so it wraps anywhere.
+  return parts.map((part) => part === entry.label ? part : part.replace(/ /g, "\u00a0")).join(" · ");
+}
+
+/** Everything known about an IP, shown on hover: adds who logged in, on which server, the exact time and where the IP came from. */
+function describe(entry: LoginIp): string {
+  const parts = [location(entry)];
   if (entry.source === "history" && entry.reviewed_at === null) parts.push(t("From Server Logs, Not Reviewed"));
   if (entry.label) parts.push(entry.label);
   if (entry.last_user) parts.push(entry.last_user);
@@ -41,13 +53,14 @@ function comparableIp(ip: string): string {
 
 type LastLogin = NonNullable<AgentSecurityResponse["report"]>["logins"][number];
 
-/** Last Login as one strip read left to right: IP, its status in the project list, user, then how long ago and the exact time. */
+/** Last Login as one strip read left to right: IP, its status in the project list, location, user, then how long ago and the exact time. */
 function LastLoginStrip({ login, entry }: { login: LastLogin; entry: LoginIp | null }) {
   const view = entry ? STATUS_VIEW[entry.status] : null;
   return <div className="agent-security__ip-last" role="group" aria-label={t("Last Login")}>
     <span className="agent-security__ip-last-label"><Clock3 aria-hidden="true" />{t("Last Login")}</span>
     <code>{login.ip}</code>
     {view ? <span className={`status status--${view.tone} agent-security__ip-status`}><view.Icon aria-hidden="true" />{view.label()}</span> : null}
+    {entry ? <span className="agent-security__ip-country">{location(entry)}</span> : null}
     <span className="agent-security__ip-last-user"><User aria-hidden="true" />{login.user}</span>
     <time className="agent-security__ip-last-time" dateTime={new Date(login.at).toISOString()}>
       <strong>{formatRelativeTime(login.at, Date.now(), "narrow")}</strong> · {formatDateTime(login.at)}</time>
@@ -75,8 +88,8 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
   const [label, setLabel] = useState("");
   const [status, setStatus] = useState<LoginIpDecision>("safe");
   const addButton = useRef<HTMLButtonElement>(null);
-  /** The IP being removed and which confirm step shows (1: question, 2: hold to confirm). */
-  const [removing, setRemoving] = useState<{ entry: LoginIp; step: 1 | 2; trigger: HTMLButtonElement | null } | null>(null);
+  /** The IP whose remove question is open, and the button that opened it. */
+  const [removing, setRemoving] = useState<{ entry: LoginIp; trigger: HTMLButtonElement | null } | null>(null);
   const busy = busyId !== null;
   /** Groups the user expanded with Show All. */
   const [expanded, setExpanded] = useState<{ detected: boolean; safe: boolean }>({ detected: false, safe: false });
@@ -153,11 +166,10 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
       {entries.map((entry) => {
         const view = STATUS_VIEW[entry.status];
         const saving = busyId === entry.id;
-        const meta = describe(entry);
         return <li key={entry.id} aria-busy={saving || undefined}>
           <span className={`status status--${view.tone} agent-security__ip-status`}><view.Icon aria-hidden="true" />{view.label()}</span>
           <code>{entry.ip_address}</code>
-          <span className="agent-security__ip-meta" title={meta}>{meta}</span>
+          <span className="agent-security__ip-meta" title={describe(entry)}><span className="agent-security__ip-country">{location(entry)}</span> {summarize(entry)}</span>
           {canManage ? <div className="agent-security__ip-actions">
             {entry.status !== "safe" ? <button type="button" className="agent-security__ip-action agent-security__ip-action--safe" disabled={busy}
               aria-label={t("Mark {0} Safe", entry.ip_address)} title={t("Mark Safe")} onClick={() => mark(entry, "safe")}>
@@ -166,7 +178,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
               aria-label={t("Mark {0} Unsafe", entry.ip_address)} title={t("Mark Unsafe")} onClick={() => mark(entry, "unsafe")}>
               <ShieldX aria-hidden="true" /></button> : null}
             <button type="button" className="agent-security__ip-action agent-security__ip-action--remove" disabled={busy} aria-haspopup="dialog"
-              onClick={(event) => { setError(""); setRemoving({ entry, step: 1, trigger: event.currentTarget }); }}
+              onClick={(event) => { setError(""); setRemoving({ entry, trigger: event.currentTarget }); }}
               aria-label={t("Remove {0}", entry.ip_address)} title={t("Remove")}><Trash2 aria-hidden="true" /></button>
           </div> : null}
         </li>;
@@ -193,22 +205,18 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
   const removeDialog = canManage ? <ModalDialog id={`login-ip-remove-${agentId}`} open={removing !== null} labelledBy={`login-ip-remove-title-${agentId}`}
     describedBy={`login-ip-remove-description-${agentId}`} restoreFocusTo={removing?.trigger ?? null} onDismiss={closeRemove}
     surfaceClassName="agent-dialog__surface form-surface">
-    <div className="section-heading"><h2 id={`login-ip-remove-title-${agentId}`}>{removing?.step === 2 ? t("Confirm Removal") : t("Remove IP Address")}</h2></div>
+    <div className="section-heading"><h2 id={`login-ip-remove-title-${agentId}`}>{t("Remove IP Address")}</h2></div>
     {removing ? <div className="form-grid">
-      {removing.step === 1 ? <div id={`login-ip-remove-description-${agentId}`} className="confirm-step__message field--wide">
+      <div id={`login-ip-remove-description-${agentId}`} className="confirm-step__message field--wide">
         <p className="confirm-step__lead">{t("Remove {0} from this project's IP list?", removing.entry.ip_address)}</p>
         <ul className="confirm-step__points">
           <li><Globe aria-hidden="true" />{t("Applies to every server in this project.")}</li>
           <li><BellRing aria-hidden="true" />{t("Its next SSH login adds it back as a new IP and raises an alert.")}</li>
         </ul>
-      </div> : <div id={`login-ip-remove-description-${agentId}`} className="confirm-step__warning field--wide" role="note">
-        <TriangleAlert aria-hidden="true" />
-        <p><strong>{t("This cannot be undone.")}</strong> {t("{0} and its label and review are removed for every server in this project.", removing.entry.ip_address)}</p>
-      </div>}
+      </div>
       {error ? <p role="alert" className="field--wide field__help--error">{error}</p> : null}
       <button data-dialog-initial-focus type="button" className="button button--secondary" disabled={busy} onClick={closeRemove}>{t("Keep IP")}</button>
-      {removing.step === 1 ? <button type="button" className="button button--danger" onClick={() => setRemoving({ ...removing, step: 2 })}>{t("Continue")}</button>
-        : <HoldConfirmButton label={t("Confirm Remove")} busy={busy} busyLabel={t("Removing")} onConfirm={() => forget(removing.entry)} />}
+      <button type="button" className="button button--danger" disabled={busy} onClick={() => forget(removing.entry)}>{busy ? t("Removing") : t("Remove")}</button>
     </div> : null}
   </ModalDialog> : null;
 

@@ -14,6 +14,7 @@ import { AppError, asyncHandler } from "../errors.js";
 import { authenticate, requirePermission } from "../middleware/auth.js";
 import { requireCsrf } from "../middleware/csrf.js";
 import { cancelIncidentAlerts, lockAgentAlerts } from "../services/alert-queue.js";
+import { ipCountryCode } from "../services/ip-location.js";
 import { acceptCurrentScript, normalizeIp, readSecurityState } from "../services/security.js";
 
 const emptyQuerySchema = z.object({}).strict();
@@ -41,7 +42,7 @@ async function listLoginIps(config: AppConfig, projectId: string | number): Prom
      ORDER BY FIELD(ip.status, 'unsafe', 'new', 'learned', 'safe'), ip.last_seen_at DESC, ip.id DESC LIMIT 500`, [projectId]);
   const time = (value: unknown) => (value == null ? null : Number(value));
   return rows.map((row) => ({
-    id: row.public_id, ip_address: row.ip_address, status: row.status as LoginIpStatus, source: row.source as LoginIp["source"],
+    id: row.public_id, ip_address: row.ip_address, country_code: ipCountryCode(String(row.ip_address)), status: row.status as LoginIpStatus, source: row.source as LoginIp["source"],
     label: row.label, login_count: Number(row.login_count), last_user: row.last_user ?? null, last_server_name: row.last_server_name ?? null,
     first_seen_at: time(row.first_seen_at), last_seen_at: time(row.last_seen_at), reviewed_at: time(row.reviewed_at)
   }));

@@ -8,8 +8,8 @@ import { t } from "../i18n";
 
 /** The same project card is used for browsing and arranging projects; while sorting it is visually identical but inert. */
 export function ProjectCard({ project, sorting = false }: { project: ProjectSummary; sorting?: boolean }) {
-  const total = project.healthy_agents + project.new_agents + project.warning_agents + project.critical_agents + project.stale_agents;
-  const failed = project.warning_agents + project.critical_agents + project.stale_agents;
+  const total = project.healthy_agents + project.new_agents + project.warning_agents + project.critical_agents + project.security_alert_agents + project.stale_agents;
+  const failed = project.warning_agents + project.critical_agents + project.security_alert_agents + project.stale_agents;
   const health = failed > 0
     ? { state: "failure", label: t("Error"), Icon: CircleX, description: t(failed === 1 ? "{0} agent needs attention." : "{0} agents need attention.", formatCount(failed)) }
     : project.new_agents > 0
@@ -21,6 +21,7 @@ export function ProjectCard({ project, sorting = false }: { project: ProjectSumm
     { key: "healthy", label: t("Healthy"), count: project.healthy_agents },
     { key: "warning", label: t("Warning"), count: project.warning_agents },
     { key: "critical", label: t("Critical"), count: project.critical_agents },
+    { key: "security_alert", label: t("Security Alert"), count: project.security_alert_agents },
     { key: "stale", label: t("Stale"), count: project.stale_agents },
     { key: "new", label: t("Awaiting Data"), count: project.new_agents }
   ].filter((item) => item.count > 0);

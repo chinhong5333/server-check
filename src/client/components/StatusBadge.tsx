@@ -1,10 +1,11 @@
-import { AlertTriangle, CircleCheck, CircleDashed, CircleX, Radio } from "lucide-react";
+import { AlertTriangle, CircleCheck, CircleDashed, CircleX, Radio, ShieldAlert } from "lucide-react";
 import { t } from "../i18n";
 
 export const statusConfig = {
   healthy: { get label() { return t("Healthy"); }, icon: CircleCheck },
   warning: { get label() { return t("Warning"); }, icon: AlertTriangle },
   critical: { get label() { return t("Critical"); }, icon: CircleX },
+  security_alert: { get label() { return t("Security Alert"); }, icon: ShieldAlert },
   stale: { get label() { return t("Stale"); }, icon: Radio },
   new: { get label() { return t("Awaiting Data"); }, icon: CircleDashed },
   open: { get label() { return t("Open"); }, icon: CircleX },

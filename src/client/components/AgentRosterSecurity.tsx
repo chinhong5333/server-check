@@ -9,16 +9,9 @@ const CHECKS: readonly [key: SecurityCheckKey, short: string, name: string][] = 
   ["cloud_assist", "Cloud", "Cloud Assistant"], ["agent_self_check", "Self-Check", "Agent Self-Check"]
 ];
 
-/** Open security alerts on checks that are on; an agent with any needs attention even while its status is Healthy. */
-export function openSecurityAlerts(agent: AgentSummary): number {
-  if (!agent.security) return 0;
-  const checks = agent.security_checks ?? DEFAULT_SECURITY_CHECKS;
-  return CHECKS.reduce((sum, [key]) => sum + (checks[key] ? agent.security?.open_alerts[key] ?? 0 : 0), 0);
-}
-
 /**
  * Roster Security column: one chip per check, the same chips as Health Checks; a check that is off shows dashed.
- * There is no summary pill: the red chips show an alert, and such agents fall under the Attention filter.
+ * There is no summary pill: the red chips show an alert, and the agent's own status reads Security Alert.
  */
 export function AgentRosterSecurity({ agent }: { agent: AgentSummary }) {
   const security = agent.security;
