@@ -204,7 +204,7 @@ function alertLines(type: string, details: Record<string, unknown>, context: Tel
       if (ips.length) lines.push(kv("IP", ips.join(", ")));
       const unsafe = strings(details.unsafe_ips).slice(0, 5);
       if (unsafe.length) lines.push(kv("Marked Unsafe", unsafe.join(", ")));
-      lines.push("An SSH login came from an IP this project hasn’t seen before, or one marked unsafe. Open the agent page to mark it safe or unsafe; if you don’t recognise it, block it and rotate keys.");
+      lines.push("An SSH login came from an IP this project hasn’t seen before, or one marked unsafe. Open the agent page to acknowledge the IP or mark it unsafe; if you don’t recognise it, block it and rotate keys.");
       observed(); break;
     }
     case "listening_ports_changed": {

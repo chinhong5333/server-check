@@ -25,7 +25,7 @@ function nextTime(type: SecurityEventType): string {
     cloud_assist_task: t("A new alert opens if another Cloud Assistant command runs."),
     file_changed: t("A new alert opens if a watched file changes again."),
     listening_ports_changed: t("A new alert opens if another new port opens to the network."),
-    unknown_login: t("A new alert opens on the next login from an IP that is not marked safe.")
+    unknown_login: t("A new alert opens on the next login from an IP that is not acknowledged.")
   };
   return lines[type];
 }
@@ -59,7 +59,7 @@ function AcknowledgeButton({ agentId, event, onDone }: { agentId: string; event:
       setBusy(false); setOpen(false); setDecision(null);
       const count = result.login_ip_count;
       showToast({ tone: "success", message: count === 0 || chosen === null ? t("Alert acknowledged.")
-        : chosen === "safe" ? (count === 1 ? t("Alert acknowledged. 1 IP address marked safe.") : t("Alert acknowledged. {0} IP addresses marked safe.", count))
+        : chosen === "safe" ? (count === 1 ? t("Alert and 1 IP address acknowledged.") : t("Alert and {0} IP addresses acknowledged.", count))
         : (count === 1 ? t("Alert acknowledged. 1 IP address marked unsafe.") : t("Alert acknowledged. {0} IP addresses marked unsafe.", count)) });
       onDone();
     } catch (cause) {
@@ -69,7 +69,9 @@ function AcknowledgeButton({ agentId, event, onDone }: { agentId: string; event:
   }
   return <>
     <button ref={trigger} type="button" className="button button--secondary agent-security__ack" aria-haspopup="dialog" onClick={() => setOpen(true)}
-      aria-label={t("Acknowledge {0}", securityEventTitle(event.incident_type))}><CheckCheck aria-hidden="true" />{t("Acknowledge")}</button>
+      aria-label={t(ips.length ? "Acknowledge Alert: {0}" : "Acknowledge {0}", securityEventTitle(event.incident_type))}><CheckCheck aria-hidden="true" />
+      {/* A login alert also has Acknowledge IP beside it, so this one names the alert. */}
+      {ips.length ? t("Acknowledge Alert") : t("Acknowledge")}</button>
     <ModalDialog id={prefix} open={open} labelledBy={`${prefix}-title`} describedBy={`${prefix}-description`} restoreFocusTo={trigger.current}
       onDismiss={close} dialogClassName="agent-dialog--compact" surfaceClassName="agent-dialog__surface form-surface">
       <div className="section-heading"><h2 id={`${prefix}-title`}>{t("Acknowledge Alert")}</h2>
@@ -91,7 +93,7 @@ function AcknowledgeButton({ agentId, event, onDone }: { agentId: string; event:
         {ips.length ? <fieldset className="field--wide agent-security__decision">
           <legend>{t("What Are These IPs?")} <code>{ips.join(", ")}</code></legend>
           {([
-            ["safe", t("Mark Safe"), t("My team. Future logins from these IPs will not alert on any server in this project.")],
+            ["safe", t("Acknowledge IP"), t("My team. Future logins from these IPs will not alert on any server in this project.")],
             ["unsafe", t("Mark Unsafe"), t("Not us. Every login from these IPs will raise an alert.")],
             [null, t("Decide Later"), t("Close this alert only. The next login from these IPs alerts again.")]
           ] as const).map(([value, title, help]) => <label key={title} className="agent-security__trust">
@@ -109,7 +111,7 @@ function AcknowledgeButton({ agentId, event, onDone }: { agentId: string; event:
   </>;
 }
 
-/** One click for the common case: the new IP is the team's. Marks every IP in the alert safe and closes it. */
+/** One click for the common case: the new IP is the team's. Acknowledges every IP in the alert and closes it. */
 function MarkSafeButton({ agentId, event, onDone }: { agentId: string; event: SecurityEvent; onDone: () => void }) {
   const { showToast } = useToast();
   const [busy, setBusy] = useState(false);
@@ -120,8 +122,8 @@ function MarkSafeButton({ agentId, event, onDone }: { agentId: string; event: Se
     try {
       await apiFetch(`/api/v1/agents/${agentId}/incidents/${encodeURIComponent(event.id)}/acknowledge`,
         { method: "POST", body: JSON.stringify({ login_ip_decision: "safe" }) });
-      showToast({ tone: "success", message: ips.length === 1 ? t("{0} marked safe. Its alert is closed.", ips[0]!)
-        : t("{0} IP addresses marked safe. The alert is closed.", ips.length) });
+      showToast({ tone: "success", message: ips.length === 1 ? t("{0} acknowledged. Its alert is closed.", ips[0]!)
+        : t("{0} IP addresses acknowledged. The alert is closed.", ips.length) });
       onDone();
     } catch (cause) {
       showToast({ tone: "error", message: cause instanceof Error ? cause.message : t("Could not update this IP address.") });
@@ -129,8 +131,8 @@ function MarkSafeButton({ agentId, event, onDone }: { agentId: string; event: Se
     }
   }
   return <button type="button" className="button button--primary" disabled={busy} onClick={() => void markSafe()}
-    aria-label={ips.length === 1 ? t("Mark {0} Safe", ips[0]!) : t("Mark These IPs Safe")}>
-    <ShieldCheck aria-hidden="true" />{busy ? t("Saving…") : t("Mark Safe")}</button>;
+    aria-label={ips.length === 1 ? t("Acknowledge IP {0}", ips[0]!) : t("Acknowledge IP: {0}", ips.join(", "))}>
+    <ShieldCheck aria-hidden="true" />{busy ? t("Saving…") : t("Acknowledge IP")}</button>;
 }
 
 /** Open security alerts, one compact row each (icon, title, cause, times, actions); each stays until someone acknowledges it. */

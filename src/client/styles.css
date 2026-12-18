@@ -5040,7 +5040,6 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .agent-security__metric--muted strong { color: var(--color-muted); }
 .agent-security__detail { margin: 0; color: var(--color-ink-2); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
 .agent-security__detail-bad { color: var(--color-warning); font-weight: 600; }
-.agent-security__help { margin: 0; color: var(--color-ink-2); font-size: var(--text-xs); line-height: 1.5; }
 /* The help toggle stays 28px to look light, but its touch area reaches 44px. */
 .agent-security__hint-toggle { position: relative; }
 .agent-security__hint-toggle::after { content: ""; position: absolute; inset: -0.75rem; }
@@ -5122,8 +5121,9 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
   .agent-security__alert-text { flex-basis: calc(100% - 1.25rem - var(--space-sm)); }
   .agent-security__alert-times { flex: 1 1 100%; flex-direction: column; margin: 0; padding-inline-start: calc(1.25rem + var(--space-sm)); }
   .agent-security__alert-times > span + span::before { content: none; }
-  .agent-security__alert-actions { flex: 1 1 100%; }
-  .agent-security__alert-actions > .button { flex: 1 1 0; min-width: 0; min-height: var(--control-height); padding-inline: var(--space-xs); }
+  /* A login alert has two long buttons: side by side when they fit, stacked on the smallest phones. */
+  .agent-security__alert-actions { flex: 1 1 100%; min-width: 0; flex-wrap: wrap; }
+  .agent-security__alert-actions > .button { flex: 1 1 auto; min-width: 0; min-height: var(--control-height); padding-inline: var(--space-xs); }
 }
 /* Acknowledge reads as part of the red alert: red outline and text, filling with the alert tint on hover. */
 .agent-security__ack { border-color: var(--color-error-line); background: var(--color-surface-raised); color: var(--color-error); }
@@ -5148,7 +5148,7 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
   .agent-security__load-error > .button { margin-inline-start: 0; width: 100%; }
 }
 
-/* SSH Login IPs: grouped by decision; each row carries its own Mark Safe / Mark Unsafe / Remove actions. */
+/* SSH Login IPs: grouped by decision; each row carries its own Acknowledge / Mark Unsafe / Remove actions. */
 .agent-security__ips-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); overflow-y: auto; overscroll-behavior: contain; }
 .agent-security__ips-body > * { flex-shrink: 0; }
 .agent-security__ips-body > .field__help { margin: 0; }
@@ -5174,7 +5174,7 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
    IP, so all four columns fit the half-width list on a 15-inch laptop. */
 .agent-security__ip-columns,
 .agent-security__ip-list > li {
-  min-width: 0; display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) 9.25rem 5.5rem; align-items: center; gap: var(--space-xs);
+  min-width: 0; display: grid; grid-template-columns: 5.25rem minmax(0, 1fr) 9.25rem 5.5rem; align-items: center; gap: var(--space-xs);
 }
 .agent-security__ip-list > li { min-height: 2.25rem; padding-block: 0.375rem; }
 .agent-security__ip-columns { padding-block-end: var(--space-2xs); border-block-end: var(--rule-thin) solid var(--color-rule); }
@@ -5245,12 +5245,15 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .history-tabs .table-wrap thead th { position: sticky; inset-block-start: 0; z-index: 1; background: var(--color-paper-2); }
 
 /* History Records as incident threads: one expandable row per incident, its Telegram messages as steps inside. */
-.incident-threads__heading { flex-wrap: wrap; }
-.incident-threads__heading > div:first-child { flex: 1 1 18rem; }
-.section-heading > .incident-threads__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); min-width: 0; }
+/* One slim bar, like the compact dialog headers: a single line of title, filter and Clear Pending, centred. */
+.incident-threads__heading { flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-md); padding-block: var(--space-xs); }
+.incident-threads__heading > div:first-child { flex: 1 1 auto; }
+.incident-threads__heading h2 { font-size: var(--text-md); }
+@media (max-width: 47.999rem) { .incident-threads__heading { padding-inline: var(--space-md); } }
+.section-heading > .incident-threads__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); min-width: 0; }
 .incident-threads__filter { display: inline-flex; gap: 2px; padding: 3px; border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-paper-3); }
 .incident-threads__filter button {
-  min-height: 2.5rem; display: inline-flex; align-items: center; gap: var(--space-xs); padding: 0 var(--space-sm);
+  min-height: 2rem; display: inline-flex; align-items: center; gap: var(--space-xs); padding: 0 var(--space-sm);
   border: 0; border-radius: 0.45rem; background: transparent; color: var(--color-muted); font: inherit; font-size: var(--text-sm); font-weight: 500; white-space: nowrap; cursor: pointer;
   transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out);
 }
@@ -5261,13 +5264,17 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 /* Clear Pending sits beside the filter: same height and corner, lighter weight, so the filter stays the main control.
  * It turns red only on hover, because it cancels messages. */
 .incident-threads__actions .pending-clear__button {
-  min-height: calc(2.5rem + 8px); gap: var(--space-xs); padding: 0 var(--space-sm); border-color: var(--color-rule-strong); border-radius: var(--radius-md);
+  min-height: calc(2rem + 8px); gap: var(--space-xs); padding: 0 var(--space-sm); border-color: var(--color-rule-strong); border-radius: var(--radius-md);
   color: var(--color-ink-2); font-size: var(--text-sm); font-weight: 600; box-shadow: none;
 }
 .incident-threads__actions .pending-clear__button svg { width: 1rem; height: 1rem; color: var(--color-muted); }
 @media (hover: hover) and (pointer: fine) {
   .incident-threads__actions .pending-clear__button:hover { border-color: var(--color-error-line); background: var(--color-error-surface); color: var(--color-error); }
   .incident-threads__actions .pending-clear__button:hover svg { color: var(--color-error); }
+}
+@media (pointer: coarse) {
+  .incident-threads__filter button { min-height: 2.5rem; }
+  .incident-threads__actions .pending-clear__button { min-height: calc(2.5rem + 8px); }
 }
 .pending-clear__status { margin: 0; color: var(--color-success); font-size: var(--text-sm); font-weight: 600; }
 /* Two-step confirm dialogs (Clear Pending, Remove IP): one question with the target in bold, then what happens; step 2 is one warning. */
@@ -5528,6 +5535,7 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 .watched-files__filters button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 @media (hover: hover) and (pointer: fine) { .watched-files__filters button:not([aria-pressed="true"]):hover { color: var(--color-ink); } }
 @media (pointer: coarse) { .watched-files__filters button { min-height: 44px; } }
+.watched-files__searched { min-height: 0; margin: var(--space-xs) 0 0; }
 .watched-files__search { position: relative; display: block; width: min(17rem, 100%); }
 .watched-files__search > svg { position: absolute; inset-inline-start: 0.7rem; top: 50%; width: 1rem; height: 1rem; transform: translateY(-50%); color: var(--color-muted); pointer-events: none; }
 .watched-files__search input {
@@ -5706,7 +5714,7 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 .agent-security__ips-body { overflow: visible; overscroll-behavior: auto; }
 .agent-security__ip-list[data-collapsed] > li:nth-child(n + 6) { display: none; }
 /* Side by side there is room for ten rows; a list that fits needs no Show All. */
-@container login-ips (min-width: 48rem) {
+@container login-ips (min-width: 63rem) {
   .agent-security__ip-list[data-collapsed] > li:nth-child(n + 6) { display: grid; }
   .agent-security__ip-list[data-collapsed] > li:nth-child(n + 11) { display: none; }
   .agent-security__ip-more[data-fits-wide] { display: none; }
@@ -5725,7 +5733,7 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 .agent-security__ip-list[data-expanded]:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
 /* Security Checks layout (design D): the four checks on top, four across when wide, and SSH Logins full width below,
-   with Detected and Safe IPs side by side. Add IP Manually sits on the right of the SSH Logins header, before the status. */
+   with Detected and Acknowledged IPs side by side. Add IP Manually sits on the right of the SSH Logins header, before the status. */
 @container agent-health-checks (min-width: 64rem) {
   .agent-security__checks { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
@@ -5740,7 +5748,7 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 .agent-security__ip-groups { display: grid; gap: var(--space-md); }
 .agent-security__ip-groups > .agent-security__ip-block--safe { order: 1; }
 .agent-security__ip-group { display: grid; gap: var(--space-xs); align-content: start; min-width: 0; }
-@container login-ips (min-width: 48rem) {
+@container login-ips (min-width: 63rem) {
   .agent-security__ip-groups:has(> .agent-security__ip-group + .agent-security__ip-group) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg); }
   .agent-security__ip-groups > .agent-security__ip-block--safe {
     order: 0; padding-block-start: 0; border-block-start: 0; padding-inline-end: var(--space-lg); border-inline-end: var(--rule-thin) solid var(--color-rule);
@@ -5772,7 +5780,7 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 }
 .agent-security__ip-all svg { width: 1rem; height: 1rem; }
 .agent-security__ip-all[data-narrow-hidden] { display: none; }
-@container login-ips (min-width: 48rem) {
+@container login-ips (min-width: 63rem) {
   .agent-security__ip-all[data-narrow-hidden][data-fits-wide] { display: flex; }
 }
 
@@ -6045,17 +6053,23 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 .agent-security__ip-nav-text { flex: 1; min-width: 0; display: grid; gap: var(--space-3xs); }
 .agent-security__ip-nav-text strong { font-size: var(--text-base); font-weight: 700; }
 .agent-security__ip-nav-text small { color: var(--color-ink-2); font-size: var(--text-xs); }
+/* Smallest phones: "Acknowledged IPs" stays on one line. */
+@media (max-width: 21.999rem) {
+  .agent-security__ip-nav-item { gap: var(--space-xs); }
+  .agent-security__ip-nav-text strong { font-size: var(--text-sm); white-space: nowrap; }
+}
 .agent-security__ip-nav-chevron { flex: none; width: 1.125rem; height: 1.125rem; color: var(--color-muted); }
 
 /* The phone list dialog reuses the Watched Files frame, search and scroll box. Inside, each IP is a card (canvas design A):
- * IP and status, then country and logins, the source, and named Mark Safe / Mark Unsafe buttons with Remove at the end. */
+ * IP and status, then country and logins, the source, and named Acknowledge / Mark Unsafe buttons with Remove at the end. */
 .agent-security__ip-cards { margin: 0; padding: var(--space-xs); list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); }
 .agent-security__ip-card {
   container: ip-card / inline-size; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); padding: var(--space-sm);
   border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-surface-raised);
 }
 .agent-security__ip-card[aria-busy="true"] { opacity: 0.6; }
-.agent-security__ip-card-head { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); }
+/* The badge drops under an IP too long to share the line, so the IP is never cut short. */
+.agent-security__ip-card-head { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2xs) var(--space-xs); }
 .agent-security__ip-card-head code {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--color-ink); font-family: var(--font-mono); font-size: var(--text-base); font-weight: 600;
@@ -6086,7 +6100,7 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
   .page-header > .agent-detail-actions > .button > svg { display: none; }
 }
 
-/* A detected IP with a known source may be safe to mark: a short green tail fades in from the right, behind Mark Safe. */
+/* A detected IP with a known source may be yours: a short green tail fades in from the right, behind Acknowledge. */
 .agent-security__ip-list > li[data-known-source],
 .agent-security__ip-card[data-known-source] {
   background: linear-gradient(to left, var(--color-success-surface) 0%, color-mix(in oklch, var(--color-success-surface) 60%, transparent) 18%, transparent 38%);

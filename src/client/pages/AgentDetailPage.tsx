@@ -125,7 +125,7 @@ const serverStateDefinitions = [
   },
   {
     status: "warning",
-    get description() { return t("A resource threshold was reached, a web server's status is unknown, a middleware failure is awaiting the configured consecutive-failure count, or SSH Logins lists an IP that is not marked safe."); }
+    get description() { return t("A resource threshold was reached, a web server's status is unknown, a middleware failure is awaiting the configured consecutive-failure count, or SSH Logins lists an IP that is not acknowledged."); }
   },
   {
     status: "critical",

@@ -5,7 +5,7 @@ import { t } from "../i18n";
 
 /** The five security checks, in the order the agent detail page shows them. */
 export const SECURITY_CHECK_OPTIONS: readonly [key: SecurityCheckKey, label: string, description: string][] = [
-  ["ssh_logins", "SSH Logins", "Alerts on a login from a new or unsafe IP."],
+  ["ssh_logins", "SSH Logins", "Alerts on a login from an unknown or unsafe IP."],
   ["watched_files", "Watched Files", "Alerts when a system or secret file changes."],
   ["listening_ports", "Open Ports", "Alerts when a new port opens to the network."],
   ["cloud_assist", "Cloud Assistant", "Alerts when an Alibaba Cloud command runs as root."],

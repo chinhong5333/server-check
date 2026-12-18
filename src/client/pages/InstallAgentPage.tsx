@@ -41,6 +41,7 @@ import {
   formatRelativeTime,
   utilizationFromAvailable,
   serverUptimeShortText,
+  serverUptimeText,
   formatShortDate
 } from "../lib/format";
 import { statusClock } from "../lib/status-clock";
@@ -77,7 +78,8 @@ function AgentRosterPulse({ agent, fetchedAt }: { agent: AgentSummary; fetchedAt
       <span className="numeric">{agent.last_heartbeat_at === null ? t("No Heartbeat Yet") : formatRelativeTime(agent.last_heartbeat_at, asOf, "narrow")}</span>
       {overdue ? <span className="visually-hidden">{t("Overdue")}</span> : null}
     </span>
-    {agent.uptime_seconds != null ? <span className="roster-pulse__uptime" title={uptimeStale ? t("Last Reported Uptime") : t("Server Uptime")}>
+    {agent.uptime_seconds != null ? <span className="roster-pulse__uptime"
+      title={`${uptimeStale ? t("Last Reported Uptime") : t("Server Uptime")}: ${serverUptimeText(agent.uptime_seconds)}`}>
       {t("Up {0}", serverUptimeShortText(agent.uptime_seconds))}</span> : null}
   </p>;
 }

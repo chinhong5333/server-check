@@ -130,7 +130,8 @@ function SecurityHint({ id, buttonLabel, title, description, columns, noteTitle,
 const WatchedFilesHelp = ({ off }: { off?: HintOff | null }) => <SecurityHint id="watched-files-hint" buttonLabel={t("Show Watched Items")} title={t("Watched For Changes")}
   description={t("Checked every minute by size, times, owner and permissions. File contents are never read. Edits raise an alert; system upgrades and tools that save the same file again do not.")}
   columns={watchedGroups()} off={off} noteTitle={t("Not Watched")}
-  note={<>{t("App code, .env, ecosystem.config and pm2 dump files, which deploys rewrite. Add your own paths, one per line, to")} <code>/etc/server-check/extra-watch-paths</code>.</>} />;
+  note={<>{t("App code, .env, ecosystem.config and pm2 dump files, which deploys rewrite. Add your own paths, one per line, to")} <code>/etc/server-check/extra-watch-paths</code>.{" "}
+    {t("The agent only sees files its user can open, so run it as root to cover /root and other users' folders.")}</>} />;
 
 const CloudAssistHelp = ({ off }: { off?: HintOff | null }) => <SecurityHint id="cloud-assist-hint" buttonLabel={t("Show Cloud Assistant Coverage")} title={t("Cloud Assistant Coverage")}
   description={t("Watches root commands sent through Alibaba Cloud Assistant.")} columns={cloudGroups()} off={off}
@@ -140,23 +141,34 @@ const OpenPortsHelp = ({ off }: { off?: HintOff | null }) => <SecurityHint id="o
   description={t("Checked every minute. Only reads the list of listening ports; no traffic is sent or inspected.")} columns={portGroups()} off={off}
   noteTitle={t("Not Covered")} note={t("Firewall and security group rules. A port listed here may still be blocked from the internet; check your cloud security group.")} />;
 
-/** SSH Logins guide: what each IP status means and what each action does. Replaces the inline "start unsafe" caution. */
+/** What each Self-Check result means (see IntegrityStatus in shared/security.ts). */
+const selfCheckGroups = (): HintGroup[][] => [[{ title: t("Status"), items: [
+  item(t("Verified"), CircleCheck, [], t("The installed script is the copy Server Check generated.")),
+  item(t("Accepted"), CircleCheck, [], t("The installed script differs from the generated copy, but has not changed since it was first seen or acknowledged. Any later change raises an alert.")),
+  item(t("Modified"), CircleX, [], t("The script changed after that. If the change is yours, acknowledge the alert to accept it."))
+] }]];
+
+const SelfCheckHelp = ({ off }: { off?: HintOff | null }) => <SecurityHint id="self-check-hint" buttonLabel={t("Show Self-Check Guide")} title={t("Self-Check Guide")}
+  description={t("Checks the installed script against the copy Server Check generated, every minute.")} columns={selfCheckGroups()} off={off}
+  noteTitle={t("Not Tracked")} note={t("Scripts created before self-checks show this. Rotate the secret to install one that can be verified.")} />;
+
+/** SSH Logins guide: what each IP status means and what each action does. Replaces the inline caution. */
 const sshGroups = (): HintGroup[][] => [[
   { title: t("IP Status"), items: [
-    item(t("New"), CircleAlert, [], t("First login from an IP that is not in the list. Alerts once, then waits for you to mark it safe or unsafe.")),
-    item(t("Unsafe"), CircleX, [], t("After you mark it unsafe, every login alerts. IPs found in the server's SSH logs start here and alert only once until you decide.")),
-    item(t("Safe"), CircleCheck, [], t("Your team's IP. Logins from it never alert, on any server in this project."))
+    item(t("Unknown"), CircleHelp, [], t("Nobody has decided on this IP yet. Its next login alerts once, then waits for you.")),
+    item(t("Ack'd"), CircleCheck, [], t("Acknowledged: your team's IP. Logins from it never alert, on any server in this project.")),
+    item(t("Unsafe"), CircleX, [], t("You marked it unsafe. Every login from it alerts."))
   ] },
   { title: t("Actions"), items: [
-    item(t("Mark Safe"), ShieldCheck, [], t("Use only for your team's IPs. Closes its open login alert.")),
+    item(t("Acknowledge"), ShieldCheck, [], t("Use only for your team's IPs. Closes its open login alert.")),
     item(t("Mark Unsafe"), ShieldX, [], t("Every future login from it alerts.")),
-    item(t("Remove"), Trash2, [], t("Forgets the IP. Its next login adds it back as New and alerts."))
+    item(t("Remove"), Trash2, [], t("Forgets the IP. Its next login adds it back as Unknown and alerts."))
   ] }
 ]];
 
 const SshLoginsHelp = ({ off }: { off?: HintOff | null }) => <SecurityHint id="ssh-logins-hint" buttonLabel={t("Show SSH Logins Guide")} title={t("SSH Logins Guide")}
   description={t("Reads SSH logins every minute. The IP list is shared by every server in this project.")} columns={sshGroups()} off={off}
-  noteTitle={t("Start Here")} note={t("IPs from the server's SSH logs start unsafe. Mark only your team's IPs safe.")} />;
+  noteTitle={t("Start Here")} note={t("IPs from the server's SSH logs start as Unknown. Acknowledge only your team's IPs.")} />;
 
 /** What each card's help says while its check is off. */
 const OFF_TEXT: Record<SecurityCheckKey, () => string> = {
@@ -164,13 +176,13 @@ const OFF_TEXT: Record<SecurityCheckKey, () => string> = {
   watched_files: () => t("Files are still checked and saved every minute. A change raises no alert."),
   listening_ports: () => t("Ports are still read and saved every minute. A new port raises no alert."),
   agent_self_check: () => t("The script is still checked every minute. A changed script raises no alert."),
-  ssh_logins: () => t("Logins are still read and new IPs still listed. A login from a new or unsafe IP raises no alert.")
+  ssh_logins: () => t("Logins are still read and new IPs still listed. A login from an unknown or unsafe IP raises no alert.")
 };
 
-/** One check card: a big number with its label, one detail line, and an optional note or action. */
+/** One check card: a big number with its label, one short detail line and an optional action. Longer text belongs in the card's help dialog. */
 interface Card {
   key: string; check: SecurityCheckKey; title: string; Icon: LucideIcon; view: View;
-  metric: { value: string; label: string; muted?: boolean }; detail?: ReactNode; help?: string; action?: ReactNode;
+  metric: { value: string; label: string; muted?: boolean }; detail?: ReactNode; action?: ReactNode;
 }
 
 /** Status of the SSH Logins panel: an open alert wins, then learning, then IPs left to review. */
@@ -190,17 +202,17 @@ function securityCards(data: AgentSecurityResponse): Card[] {
   const waiting = idle(t("Awaiting Data"));
   const integrity: Card = {
     key: "integrity", check: "agent_self_check", title: t("Agent Self-Check"), Icon: ShieldCheck,
-    metric: data.integrity_status === "verified" ? { value: t("Match"), label: t("Script Integrity") }
-      : data.integrity_status === "accepted" ? { value: t("Unchanged"), label: t("Script Integrity") }
-      : data.integrity_status === "modified" ? { value: t("Changed"), label: t("Script Integrity") }
-      : { value: "—", label: t("Script Integrity"), muted: true },
+    metric: data.integrity_status === "verified" || data.integrity_status === "accepted" ? { value: t("Unchanged"), label: t("Script") }
+      : data.integrity_status === "modified" ? { value: t("Changed"), label: t("Script") }
+      : { value: "—", label: t("Script"), muted: true },
     view: open.has("agent_script_modified") || data.integrity_status === "modified" ? bad(t("Modified"))
       : data.integrity_status === "verified" ? ok(t("Verified"))
       : data.integrity_status === "accepted" ? ok(t("Accepted"))
       : data.integrity_status === "not_tracked" ? warn(t("Not Tracked")) : waiting,
-    help: data.integrity_status === "not_tracked" ? t("This script was created before self-checks. Rotate the secret to install one that can be verified.")
-      : data.integrity_status === "accepted" ? t("The installed script differs from the generated copy, but has not changed since it was first seen or acknowledged. Any later change raises an alert.")
-      : t("Checks the installed script against the copy Server Check generated, every minute.")
+    detail: data.integrity_status === "verified" ? t("Matches Generated Copy")
+      : data.integrity_status === "accepted" ? t("Differs From Generated Copy")
+      : data.integrity_status === "modified" ? t("Differs From Last Known Copy")
+      : data.integrity_status === "not_tracked" ? t("Rotate Secret To Track") : undefined
   };
   const none = { value: "—", label: t("Awaiting Data"), muted: true };
   if (!report) return [
@@ -223,16 +235,14 @@ function securityCards(data: AgentSecurityResponse): Card[] {
         : report.cloud_assist.installed ? ok(t("No New Commands")) : { ...idle(t("Not Installed")), absent: true },
       metric: report.cloud_assist.installed ? { value: String(typeof newCommands === "number" ? newCommands : 0), label: t("New Commands") }
         : { value: "—", label: t("No Agent Found"), muted: true },
-      detail: report.cloud_assist.installed ? t("{0} Commands In Log Before Monitoring", data.pre_monitoring_task_count) : undefined,
-      help: report.cloud_assist.installed ? undefined : t("Only runs on Alibaba Cloud servers with the Cloud Assistant agent installed.")
+      detail: report.cloud_assist.installed ? t("{0} Before Monitoring", data.pre_monitoring_task_count) : t("Alibaba Cloud Servers Only")
     },
     {
       key: "files", check: "watched_files", title: t("Watched Files"), Icon: FileKey,
       view: open.has("file_changed") ? bad(t("Changed")) : files.files.length === 0 ? idle(t("None Found")) : ok(t("Unchanged")),
       metric: { value: String(files.files.length), label: t("Files Watched") },
-      action: files.files.length ? <WatchedFilesButton files={files.files} changes={openFileChanges(data.open_events)} /> : undefined,
-      detail: [t("{0} System · {1} Secret", systemCount, secretCount), ...(files.scanned_at !== null ? [t("Searched {0}", formatDateTime(files.scanned_at))] : [])].join(" · "),
-      help: secretCount === 0 ? t("No .env, key or credential files found. The agent only sees files its user can open, so run it as root to cover /root and other users' folders.") : undefined
+      action: files.files.length ? <WatchedFilesButton files={files.files} changes={openFileChanges(data.open_events)} scannedAt={files.scanned_at} /> : undefined,
+      detail: secretCount ? t("{0} System · {1} Secret", systemCount, secretCount) : t("{0} System · No Secret Files Found", systemCount)
     },
     {
       key: "posture", check: "listening_ports", title: t("Open Ports"), Icon: Network,
@@ -253,13 +263,13 @@ function SecurityGroups({ agentId, data, canManage, onChanged, onTurnOn }: {
   const checks = data.checks ?? DEFAULT_SECURITY_CHECKS;
   const offNote = (check: SecurityCheckKey): HintOff | null => checks[check] ? null : { text: OFF_TEXT[check](), onTurnOn };
   const cards = securityCards(data).map((card): Card => checks[card.check] ? card : {
-    ...card, view: off(), metric: { ...card.metric, muted: true }, help: undefined, detail: undefined
+    ...card, view: off(), metric: { ...card.metric, muted: true }, detail: t("Recorded, No Alerts")
   });
   const login = checks.ssh_logins ? loginView(data) : off();
   return <div className="agent-health-checks__panels">
     <section className="agent-security__group" aria-label={t("Server Integrity")}>
       <div className="agent-security__checks">
-        {cards.map(({ key, check, title, Icon, view, metric, detail, help, action }) => {
+        {cards.map(({ key, check, title, Icon, view, metric, detail, action }) => {
           const isOff = !checks[check];
           const turnOn = isOff && onTurnOn ? <button type="button" className="button button--secondary agent-security__turn-on-button" onClick={onTurnOn}>
             <Power aria-hidden="true" />{t("Turn On")}</button> : null;
@@ -269,13 +279,11 @@ function SecurityGroups({ agentId, data, canManage, onChanged, onTurnOn }: {
               <span className="agent-security__check-icon" aria-hidden="true"><Icon /></span>
               <h4 id={`agent-security-${key}-title`}>{title}</h4>
               {key === "files" ? <WatchedFilesHelp off={offNote("watched_files")} /> : key === "cloud_assist" ? <CloudAssistHelp off={offNote("cloud_assist")} />
-                : key === "posture" ? <OpenPortsHelp off={offNote("listening_ports")} /> : null}
+                : key === "posture" ? <OpenPortsHelp off={offNote("listening_ports")} /> : <SelfCheckHelp off={offNote("agent_self_check")} />}
             </header>
             <span className={`status status--${view.tone} agent-security__check-status`}><view.Icon aria-hidden="true" />{view.label}</span>
             <p className={`agent-security__metric${metric.muted ? " agent-security__metric--muted" : ""}`}><strong>{metric.value}</strong><span>{metric.label}</span></p>
             {detail ? <p className="agent-security__detail">{detail}</p> : null}
-            {help ? <p className="agent-security__help">{help}</p> : null}
-            {isOff ? <p className="agent-security__help">{t("Data is still recorded. No alerts or Telegram messages.")}</p> : null}
             {action || turnOn ? <div className="agent-security__check-actions">{action}{turnOn}</div> : null}
           </section>;
         })}

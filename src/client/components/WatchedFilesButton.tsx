@@ -59,8 +59,9 @@ function groupRows(rows: Row[]): RowGroup[] {
  * Button beside the Watched Files count; opens every watched file in a dialog. Files changed since the open alert come
  * first under their own red heading, with what changed named on the file and the changed cells highlighted; a removed
  * file keeps its row there. Every other file sits under its folder, so a long folder path shows once.
+ * @param scannedAt When the agent last searched for files to watch; null until it has.
  */
-export function WatchedFilesButton({ files, changes }: { files: WatchedFile[]; changes: FileChanges }) {
+export function WatchedFilesButton({ files, changes, scannedAt }: { files: WatchedFile[]; changes: FileChanges; scannedAt: number | null }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
@@ -133,6 +134,7 @@ export function WatchedFilesButton({ files, changes }: { files: WatchedFile[]; c
           </tbody>)}
         </table>}
       </div>
+      {scannedAt !== null ? <p className="field__help watched-files__searched">{t("Searched {0}", formatDateTime(scannedAt))}</p> : null}
     </ModalDialog>
   </>;
 }

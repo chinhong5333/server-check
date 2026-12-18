@@ -1,23 +1,24 @@
-import { BellRing, CheckCheck, ChevronDown, ChevronRight, Clock3, ChevronUp, CircleAlert, CircleCheck, CircleDashed, CircleX, ExternalLink, Globe, LogIn, Plus, Search, Server, ShieldCheck, ShieldX, Trash2, User, UserCheck, X, type LucideIcon } from "lucide-react";
+import { BellRing, CheckCheck, ChevronDown, ChevronRight, Clock3, ChevronUp, CircleCheck, CircleHelp, CircleX, ExternalLink, Globe, LogIn, Plus, Search, Server, ShieldCheck, ShieldX, Trash2, User, UserCheck, X, type LucideIcon } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
-import { createLoginIpBodySchema, type AgentSecurityResponse, type LoginIp, type LoginIpDecision, type LoginIpStatus } from "../../shared/security";
+import { createLoginIpBodySchema, isUnreviewedLoginIp, type AgentSecurityResponse, type LoginIp, type LoginIpDecision } from "../../shared/security";
 import { apiFetch } from "../api";
 import { formatCompactDateTime, formatCountry, formatDateTime, formatRelativeTime } from "../lib/format";
 import { t } from "../i18n";
 import { ModalDialog } from "./ModalDialog";
 import { useToast } from "./ToastProvider";
 
-/** Rows each IP group shows before Show All: 5 when stacked, 10 when Detected and Safe sit side by side.
+/** Rows each IP group shows before Show All: 5 when stacked, 10 when Detected and Acknowledged sit side by side.
  * styles.css hides the rest with li:nth-child(n + 6) and li:nth-child(n + 11). */
 const COLLAPSED_IP_ROWS = 5;
 const WIDE_COLLAPSED_IP_ROWS = 10;
 
-const STATUS_VIEW: Record<LoginIpStatus, { label: () => string; tone: string; Icon: LucideIcon }> = {
-  new: { label: () => t("New"), tone: "warning", Icon: CircleAlert },
-  learned: { label: () => t("Learned"), tone: "new", Icon: CircleDashed },
-  unsafe: { label: () => t("Unsafe"), tone: "critical", Icon: CircleX },
-  safe: { label: () => t("Safe"), tone: "healthy", Icon: CircleCheck }
-};
+/** The status badge. Stored statuses keep their names (safe, unsafe, new, learned); an IP reads Unknown until someone
+ * decides on it, then Ack'd (safe; short for Acknowledged, spelled out on hover) or Unsafe. */
+function statusView(entry: LoginIp): { label: string; hint?: string; tone: string; Icon: LucideIcon } {
+  if (isUnreviewedLoginIp(entry)) return { label: t("Unknown"), tone: "warning", Icon: CircleHelp };
+  return entry.status === "safe" ? { label: t("Ack'd"), hint: t("Acknowledged"), tone: "healthy", Icon: CircleCheck }
+    : { label: t("Unsafe"), tone: "critical", Icon: CircleX };
+}
 
 /** Where a known IP comes from. Only a Server Check sign-in is green: GitHub's servers are open to anyone. */
 const SOURCE_VIEW: Record<NonNullable<LoginIp["known_source"]>, { label: () => string; hint: () => string; tone: string; Icon: LucideIcon }> = {
@@ -28,11 +29,19 @@ const SOURCE_VIEW: Record<NonNullable<LoginIp["known_source"]>, { label: () => s
 
 function IpSource({ entry }: { entry: LoginIp }) {
   const view = entry.known_source ? SOURCE_VIEW[entry.known_source] : null;
-  if (!view) return <span className="agent-security__ip-source agent-security__ip-source--unknown" title={t("No match with Server Check sign-ins or GitHub.")}>{t("Unknown")}</span>;
+  if (!view) return <span className="agent-security__ip-source agent-security__ip-source--unknown" title={t("No match with Server Check sign-ins or GitHub.")}>
+    <span aria-hidden="true">-</span><span className="visually-hidden">{t("No Known Source")}</span></span>;
   return <span className={`agent-security__ip-source agent-security__ip-source--${view.tone}`} title={view.hint()}><view.Icon aria-hidden="true" />{view.label()}</span>;
 }
 
 const location = (entry: LoginIp): string => entry.country_code ? formatCountry(entry.country_code) : t("Unknown Location");
+
+/** The country badge. "-" when the country is not known, like an empty Source; the full words are on hover and for screen readers. */
+function CountryBadge({ entry }: { entry: LoginIp }) {
+  if (entry.country_code) return <span className="agent-security__ip-country">{location(entry)}</span>;
+  return <span className="agent-security__ip-country" title={location(entry)}>
+    <span aria-hidden="true">-</span><span className="visually-hidden">{location(entry)}</span></span>;
+}
 
 /** The line under the IP and its country badge: your note, how often it logs in and when it last did. */
 function summarize(entry: LoginIp): string {
@@ -68,12 +77,12 @@ type LastLogin = NonNullable<AgentSecurityResponse["report"]>["logins"][number];
 
 /** Last Login as one strip read left to right: IP, its status in the project list, location, user, then how long ago and the exact time. */
 function LastLoginStrip({ login, entry }: { login: LastLogin; entry: LoginIp | null }) {
-  const view = entry ? STATUS_VIEW[entry.status] : null;
+  const view = entry ? statusView(entry) : null;
   return <div className="agent-security__ip-last" role="group" aria-label={t("Last Login")}>
     <span className="agent-security__ip-last-label"><Clock3 aria-hidden="true" />{t("Last Login")}</span>
     <code>{login.ip}</code>
-    {view ? <span className={`status status--${view.tone} agent-security__ip-status`}><view.Icon aria-hidden="true" />{view.label()}</span> : null}
-    {entry ? <span className="agent-security__ip-country">{location(entry)}</span> : null}
+    {view ? <span className={`status status--${view.tone} agent-security__ip-status`} title={view.hint}><view.Icon aria-hidden="true" />{view.label}</span> : null}
+    {entry ? <CountryBadge entry={entry} /> : null}
     <span className="agent-security__ip-last-user"><User aria-hidden="true" />{login.user}</span>
     <time className="agent-security__ip-last-time" dateTime={new Date(login.at).toISOString()}>
       <strong>{formatRelativeTime(login.at, Date.now(), "narrow")}</strong> · {formatDateTime(login.at)}</time>
@@ -85,8 +94,8 @@ const IP_DATA_SOURCES = [["IPLocate.io", "https://www.iplocate.io"], ["DB-IP", "
 
 /**
  * SSH Logins panel: the check's status and last login, then the login IPs shared by every server in the project.
- * Every IP that is not safe is listed under Detected IPs with Mark Safe; a safe IP stops raising alerts and its
- * open alert closes. Safe IPs are listed below. Each list has a column header so the Action buttons read as clickable.
+ * Every IP that is not acknowledged is listed under Detected IPs with Acknowledge; an acknowledged IP stops raising alerts
+ * and its open alert closes. Acknowledged IPs are listed below. Each list has a column header so the Action buttons read as clickable.
  */
 export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged, status: check, lastLogin, offBar, help }: {
   agentId: string; loginIps: LoginIp[]; learnedAt: number | null; canManage: boolean; onChanged: () => void;
@@ -135,8 +144,8 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
       const result = await apiFetch<{ resolved_alert_count: number }>(`/api/v1/agents/${agentId}/login-ips/${encodeURIComponent(entry.id)}`,
         { method: "PATCH", body: JSON.stringify({ status: decision }) });
       if (decision === "unsafe") return t("{0} marked unsafe. Every login from it will raise an alert.", entry.ip_address);
-      return result.resolved_alert_count > 0 ? t("{0} marked safe. Its alert is closed.", entry.ip_address)
-        : t("{0} marked safe. It will not raise alerts anymore.", entry.ip_address);
+      return result.resolved_alert_count > 0 ? t("{0} acknowledged. Its alert is closed.", entry.ip_address)
+        : t("{0} acknowledged. It will not raise alerts anymore.", entry.ip_address);
     }, t("Could not update this IP address."));
   }
 
@@ -168,25 +177,25 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
     await run("add", async () => {
       await apiFetch(`/api/v1/agents/${agentId}/login-ips`, { method: "POST", body: JSON.stringify(parsed.data) });
       closeForm();
-      return parsed.data.status === "safe" ? t("IP address added as safe.") : t("IP address added as unsafe.");
+      return parsed.data.status === "safe" ? t("IP address added as acknowledged.") : t("IP address added as unsafe.");
     }, t("Could not add this IP address."));
   }
 
   /** The phone list (canvas design A): one card per IP with the IP and status on top, then country and logins, the source,
-   * and named Mark Safe / Mark Unsafe buttons with Remove along the bottom. */
+   * and named Acknowledge / Mark Unsafe buttons with Remove along the bottom. */
   function cards(entries: LoginIp[]) {
     return <ul className="agent-security__ip-cards">{entries.map((entry) => {
-      const view = STATUS_VIEW[entry.status];
+      const view = statusView(entry);
       return <li key={entry.id} className="agent-security__ip-card" aria-busy={busyId === entry.id || undefined}
         data-known-source={entry.status !== "safe" && entry.known_source ? entry.known_source : undefined}>
         <div className="agent-security__ip-card-head"><code title={describe(entry)}>{entry.ip_address}</code>
-          <span className={`status status--${view.tone} agent-security__ip-status`}><view.Icon aria-hidden="true" />{view.label()}</span></div>
-        <div className="agent-security__ip-card-meta"><span className="agent-security__ip-country">{location(entry)}</span>
+          <span className={`status status--${view.tone} agent-security__ip-status`} title={view.hint}><view.Icon aria-hidden="true" />{view.label}</span></div>
+        <div className="agent-security__ip-card-meta"><CountryBadge entry={entry} />
           <span className="agent-security__ip-meta">{summarize(entry)}</span></div>
         {entry.known_source ? <IpSource entry={entry} /> : null}
         {canManage ? <div className="agent-security__ip-card-actions">
           {entry.status !== "safe" ? <button type="button" className="agent-security__ip-action agent-security__ip-action--safe" disabled={busy}
-            aria-label={t("Mark {0} Safe", entry.ip_address)} onClick={() => mark(entry, "safe")}><ShieldCheck aria-hidden="true" />{t("Mark Safe")}</button> : null}
+            aria-label={t("Acknowledge {0}", entry.ip_address)} onClick={() => mark(entry, "safe")}><ShieldCheck aria-hidden="true" />{t("Acknowledge")}</button> : null}
           {entry.status !== "unsafe" || entry.reviewed_at === null ? <button type="button" className="agent-security__ip-action agent-security__ip-action--unsafe" disabled={busy}
             aria-label={t("Mark {0} Unsafe", entry.ip_address)} onClick={() => mark(entry, "unsafe")}><ShieldX aria-hidden="true" />{t("Mark Unsafe")}</button> : null}
           <button type="button" className="agent-security__ip-action agent-security__ip-action--remove" disabled={busy} aria-haspopup="dialog"
@@ -210,20 +219,20 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
         data-expanded={collapsible && open ? true : undefined} tabIndex={collapsible && open ? 0 : undefined}
         style={collapsible && open && boxHeight[group] ? { maxHeight: boxHeight[group] } : undefined}>
       {entries.map((entry) => {
-        const view = STATUS_VIEW[entry.status];
+        const view = statusView(entry);
         const saving = busyId === entry.id;
-        // A detected IP with a known source (a Server Check sign-in or GitHub) is likely safe to mark: styles.css tints its row.
+        // A detected IP with a known source (a Server Check sign-in or GitHub) may be yours: styles.css tints its row.
         return <li key={entry.id} aria-busy={saving || undefined} data-known-source={entry.status !== "safe" && entry.known_source ? entry.known_source : undefined}>
-          <span className={`status status--${view.tone} agent-security__ip-status`}><view.Icon aria-hidden="true" />{view.label()}</span>
+          <span className={`status status--${view.tone} agent-security__ip-status`} title={view.hint}><view.Icon aria-hidden="true" />{view.label}</span>
           <div className="agent-security__ip-main" title={describe(entry)}>
             <code>{entry.ip_address}</code>
-            <span className="agent-security__ip-country">{location(entry)}</span>
+            <CountryBadge entry={entry} />
             <span className="agent-security__ip-meta">{summarize(entry)}</span>
           </div>
           <IpSource entry={entry} />
           {canManage ? <div className="agent-security__ip-actions">
             {entry.status !== "safe" ? <button type="button" className="agent-security__ip-action agent-security__ip-action--safe" disabled={busy}
-              aria-label={t("Mark {0} Safe", entry.ip_address)} title={t("Mark Safe")} onClick={() => mark(entry, "safe")}>
+              aria-label={t("Acknowledge {0}", entry.ip_address)} title={t("Acknowledge")} onClick={() => mark(entry, "safe")}>
               <ShieldCheck aria-hidden="true" /></button> : null}
             {entry.status !== "unsafe" || entry.reviewed_at === null ? <button type="button" className="agent-security__ip-action agent-security__ip-action--unsafe" disabled={busy}
               aria-label={t("Mark {0} Unsafe", entry.ip_address)} title={t("Mark Unsafe")} onClick={() => mark(entry, "unsafe")}>
@@ -279,10 +288,10 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
   const sheetEntries = (sheet === "safe" ? safe : detected).filter((entry) => !needle
     || [entry.ip_address, location(entry), entry.label ?? ""].some((text) => text.toLowerCase().includes(needle)));
   const sheetEmpty = sheet === "safe"
-    ? { title: t("No Safe IPs Yet"), text: t("Mark an IP safe and it appears here. A safe IP never raises a login alert.") }
+    ? { title: t("No Acknowledged IPs Yet"), text: t("Acknowledge an IP and it appears here. An acknowledged IP never raises a login alert.") }
     : { title: loginIps.length ? t("All IPs Reviewed") : t("No SSH Logins Detected Yet"),
-      text: loginIps.length ? t("Every detected IP is marked safe. A new IP will appear here with a Mark Safe button.")
-        : t("When someone logs in over SSH, the IP appears here with a Mark Safe button.") };
+      text: loginIps.length ? t("Every detected IP is acknowledged. A new IP will appear here with an Acknowledge button.")
+        : t("When someone logs in over SSH, the IP appears here with an Acknowledge button.") };
 
   /** Phones: one button per list; each opens its list full screen instead of showing both lists in the page. */
   const navItem = (group: "detected" | "safe", count: number) => {
@@ -292,7 +301,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
       aria-controls={`login-ips-sheet-${agentId}`} onClick={(event) => openSheet(group, event.currentTarget)}>
       <span className="agent-security__ip-nav-icon" aria-hidden="true"><Icon /></span>
       {/* Spaces between the parts keep the button's spoken name readable; flex and grid ignore them visually. */}
-      <span className="agent-security__ip-nav-text"><strong>{isDetected ? t("Detected IPs") : t("Safe IPs")}</strong>{" "}
+      <span className="agent-security__ip-nav-text"><strong>{isDetected ? t("Detected IPs") : t("Acknowledged IPs")}</strong>{" "}
         <small>{isDetected ? (count ? t("Need A Decision") : t("All Reviewed")) : t("Never Alert")}</small></span>{" "}
       <span className="agent-security__ip-count">{count}</span>
       <ChevronRight className="agent-security__ip-nav-chevron" aria-hidden="true" />
@@ -316,11 +325,11 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
 
       {error && !adding && sheet === null ? <p role="alert" className="field__help--error">{error}</p> : null}
       <div className="agent-security__ip-nav">{navItem("detected", detected.length)}{navItem("safe", safe.length)}</div>
-      {/* Side by side when the panel is wide: Safe IPs on the left, Detected IPs on the right. Stacked on phones,
+      {/* Side by side when the panel is wide: Acknowledged IPs on the left, Detected IPs on the right. Stacked on phones,
           where styles.css puts Detected IPs first because they need a decision. */}
       <div className="agent-security__ip-groups">
       {safe.length ? <div className="agent-security__ip-group agent-security__ip-block--safe">
-        <h5 className="agent-security__ip-heading">{t("Safe IPs")} <span className="agent-security__ip-count">{safe.length}</span></h5>
+        <h5 className="agent-security__ip-heading">{t("Acknowledged IPs")} <span className="agent-security__ip-count">{safe.length}</span></h5>
         <div className="agent-security__ip-block">{rows("safe", safe)}</div>
       </div> : null}
       <div className="agent-security__ip-group">
@@ -329,8 +338,8 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
         {rows("detected", detected)}
       </div> : <div className="agent-security__ip-empty" role="status">
         <div><strong>{loginIps.length ? t("All IPs Reviewed") : t("No SSH Logins Detected Yet")}</strong>
-          <p>{loginIps.length ? t("Every detected IP is marked safe. A new IP will appear here with a Mark Safe button.")
-            : t("When someone logs in over SSH, the IP appears here with a Mark Safe button.")}</p></div>
+          <p>{loginIps.length ? t("Every detected IP is acknowledged. A new IP will appear here with an Acknowledge button.")
+            : t("When someone logs in over SSH, the IP appears here with an Acknowledge button.")}</p></div>
       </div>}
 
       </div>
@@ -344,7 +353,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
     <ModalDialog id={`login-ips-sheet-${agentId}`} open={sheet !== null} labelledBy={`login-ips-sheet-title-${agentId}`}
       restoreFocusTo={sheetTrigger} onDismiss={closeSheet}
       dialogClassName="agent-dialog--security-hint agent-dialog--compact agent-dialog--ip-list" surfaceClassName="agent-dialog__surface form-surface">
-      <div className="section-heading"><div><h2 id={`login-ips-sheet-title-${agentId}`}>{sheet === "safe" ? t("Safe IPs") : t("Detected IPs")}{" "}
+      <div className="section-heading"><div><h2 id={`login-ips-sheet-title-${agentId}`}>{sheet === "safe" ? t("Acknowledged IPs") : t("Detected IPs")}{" "}
         <span className="agent-security__ip-count">{sheet === "safe" ? safe.length : detected.length}</span></h2></div>
         <button data-dialog-initial-focus className="icon-button" type="button" aria-label={t("Close")} onClick={closeSheet}><X aria-hidden="true" /></button></div>
       <div className="watched-files__toolbar">
@@ -369,7 +378,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
       <div className="section-heading"><div><h2 id={`login-ip-dialog-title-${agentId}`}>{t("Add IP Manually")}</h2></div>
         <button type="button" className="icon-button" aria-label={t("Close Add IP Manually")} disabled={busy} onClick={closeForm}><X aria-hidden="true" /></button></div>
       <form className="form-grid" onSubmit={(event) => void add(event)}>
-        <p className="field--wide" id={`login-ip-dialog-description-${agentId}`}>{t("Applies to every server in this project. A safe IP never raises a login alert; an unsafe IP alerts on every login.")}</p>
+        <p className="field--wide" id={`login-ip-dialog-description-${agentId}`}>{t("Applies to every server in this project. An acknowledged IP never raises a login alert; an unsafe IP alerts on every login.")}</p>
         <div className="field field--wide"><label htmlFor={`login-ip-${agentId}`}>{t("IP Address")}</label>
           <input id={`login-ip-${agentId}`} data-dialog-initial-focus inputMode="text" autoComplete="off" spellCheck={false} maxLength={45} required disabled={busy}
             aria-invalid={error ? true : undefined} aria-describedby={error ? `login-ip-error-${agentId}` : undefined}
@@ -378,7 +387,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
           <input id={`login-ip-label-${agentId}`} autoComplete="off" maxLength={120} disabled={busy} value={label} onChange={(change) => setLabel(change.target.value)} /></div>
         <div className="field"><label htmlFor={`login-ip-status-${agentId}`}>{t("Status")}</label>
           <select id={`login-ip-status-${agentId}`} disabled={busy} value={status} onChange={(change) => setStatus(change.target.value as LoginIpDecision)}>
-            <option value="safe">{t("Safe")}</option><option value="unsafe">{t("Unsafe")}</option></select></div>
+            <option value="safe">{t("Acknowledged")}</option><option value="unsafe">{t("Unsafe")}</option></select></div>
         {error ? <p role="alert" id={`login-ip-error-${agentId}`} className="field--wide field__help--error">{error}</p> : null}
         <div className="teams-actions field--wide">
           <button type="button" className="button button--secondary" disabled={busy} onClick={closeForm}>{t("Cancel")}</button>

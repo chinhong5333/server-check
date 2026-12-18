@@ -33,9 +33,10 @@ export function formatShortDate(value: number, now = Date.now()): string {
   return new Intl.DateTimeFormat(intlLocale, sameDay ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric" }).format(new Date(value));
 }
 
-/** Reported OS uptime with short units (1h 13m 53s), for narrow phone cards. */
+/** Reported OS uptime in its two largest short units (56d 3h), or days only after a year (400d), so it stays on one line in an agent row. */
 export function serverUptimeShortText(seconds: number | null | undefined): string {
-  return formatServerUptime(seconds, (value, unit) => t(SHORT_DURATION_LABELS[unit], value), t("Not Available"));
+  return formatServerUptime(seconds, (value, unit) => t(SHORT_DURATION_LABELS[unit], value), t("Not Available"),
+    seconds != null && seconds >= 365 * 86_400 ? 1 : 2);
 }
 
 const compactNumber = perLocale(() => new Intl.NumberFormat(intlLocale, {

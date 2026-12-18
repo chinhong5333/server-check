@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatCount, formatLatency, formatPercent, formatRatio } from "../../src/client/lib/format";
+import { formatBytes, formatCount, formatLatency, formatPercent, formatRatio, serverUptimeShortText } from "../../src/client/lib/format";
 
 describe("monitoring number formatting", () => {
   it("never exposes invalid numeric values", () => {
@@ -18,5 +18,12 @@ describe("monitoring number formatting", () => {
     expect(formatLatency(1250)).toBe("1.25 s");
     expect(formatRatio(1.5)).toBe("1.5x");
     expect(formatCount(1250)).toBe("1.3K");
+  });
+
+  it("keeps a long uptime short: two units, then days only after a year", () => {
+    const uptime = (days: number, hours = 0, minutes = 0) => serverUptimeShortText(((days * 24 + hours) * 60 + minutes) * 60);
+    expect([uptime(0, 5, 7), uptime(56, 3, 49), uptime(364, 23, 59), uptime(365), uptime(3650, 23, 59)])
+      .toEqual(["5h 7m", "56d 3h", "364d 23h", "365d", "3650d"]);
+    expect(serverUptimeShortText(null)).toBe("Not Available");
   });
 });

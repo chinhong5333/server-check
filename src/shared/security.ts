@@ -84,8 +84,8 @@ export type SecurityCheckKey = keyof SecurityChecks;
 export const DEFAULT_SECURITY_CHECKS: SecurityChecks = {
   ssh_logins: true, watched_files: true, listening_ports: true, cloud_assist: true, agent_self_check: true
 };
-/** Why an otherwise healthy agent reads Warning: SSH Logins lists an IP that is not marked safe. Nothing is sent to Telegram for it. */
-export const UNSAFE_IPS_CAUSE = "SSH Logins lists IPs that are not marked safe";
+/** Why an otherwise healthy agent reads Warning: SSH Logins lists an IP that is not acknowledged (status safe). Nothing is sent to Telegram for it. */
+export const UNSAFE_IPS_CAUSE = "SSH Logins lists IPs that are not acknowledged";
 /** Roster summary of an agent's security checks; null until agent 1.6.0 or newer reports. */
 export interface AgentSecuritySummary {
   /** Open (unacknowledged) alerts per check. */
