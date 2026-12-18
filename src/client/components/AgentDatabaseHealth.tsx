@@ -138,14 +138,11 @@ export function AgentDatabaseHealth({ snapshot, lastAlive, stale, monitored, sou
     </>}
   </section>
   <ModalDialog id="database-raw-response" open={rawOpen} labelledBy="database-raw-response-title"
-    describedBy="database-raw-response-description" dialogClassName="agent-dialog--raw-log"
+    dialogClassName="agent-dialog--raw-log"
     surfaceClassName="agent-dialog__surface form-surface raw-log-dialog"
     restoreFocusTo={rawTriggerRef.current}>
     <div className="section-heading">
-      <div>
-        <h2 id="database-raw-response-title">{t("Raw DB Response")}</h2>
-        <p id="database-raw-response-description">{t("Latest db object reported by the Middleware API.")}</p>
-      </div>
+      <h2 id="database-raw-response-title">{t("Raw DB Response")}</h2>
       <button data-dialog-initial-focus className="icon-button" type="button"
         aria-label={t("Close Raw DB Response")} onClick={() => setRawOpen(false)}><X aria-hidden="true" /></button>
     </div>

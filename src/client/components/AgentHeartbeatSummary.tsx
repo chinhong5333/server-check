@@ -45,7 +45,7 @@ export function heartbeatSummary(agent: SummaryAgent, now: number) {
   const status = overdue ? "critical" : received === null && agent.status === "healthy" ? "new" : agent.status;
   const qualifier = overdue ? t("Heartbeat Overdue") : received === null
     ? t("No Heartbeat Received") : status === "healthy" ? t("Receiving Heartbeats")
-    : status === "stale" ? t("Telemetry Is Stale") : t("Requires Attention");
+    : status === "stale" ? t("Telemetry Is Stale") : null; // A warning or critical badge already says it needs attention.
   const cause = status === "new" ? null : agentStateCause(overdue ? agent.status : status, agent.probable_cause);
   return { received, deadline, overdue, status, qualifier,
     // Share of the heartbeat window left before the agent is marked overdue, for the countdown bar and ring.
@@ -139,7 +139,7 @@ export function AgentHeartbeatSummary({ agent, help, notificationsMuted = false,
           <h2>{t("Agent Status")}</h2>
           <div className="agent-heartbeat-summary__state">
             <StatusBadge status={summary.status} />
-            <span className={summary.overdue ? "agent-heartbeat-summary__overdue" : ""}>{summary.qualifier}</span>
+            {summary.qualifier ? <span className={summary.overdue ? "agent-heartbeat-summary__overdue" : ""}>{summary.qualifier}</span> : null}
           </div>
         </div>
         <div className="agent-heartbeat-summary__tools">

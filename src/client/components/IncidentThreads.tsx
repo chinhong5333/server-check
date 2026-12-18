@@ -134,7 +134,8 @@ function ThreadRow({ thread, expanded, onToggle, controls }: {
         <span className="incident-thread__cause">{t(incident.probable_cause)}</span>
       </span>
       <span className="incident-thread__delivery"><DeliveryCounts deliveries={deliveries} /></span>
-      <span className="incident-thread__time numeric">{formatTime(incident.opened_at)}</span>
+      {/* The date shows only on phones, where the time shares the chips row; wider screens read it from the day heading. */}
+      <span className="incident-thread__time numeric"><span className="incident-thread__date">{compactDate(incident.opened_at)} </span>{formatTime(incident.opened_at)}</span>
     </button>
   );
 }
@@ -183,7 +184,6 @@ export function IncidentThreads({ incidents, deliveries, cancellation }: {
       <div className="section-heading incident-threads__heading">
         <div>
           <h2 id="agent-history-records-title">{t("History Records")}</h2>
-          <p>{t("One thread per incident, with every Telegram message it sent. Newest first.")}</p>
         </div>
         <div className="incident-threads__actions">
           <div className="incident-threads__filter" role="group" aria-label={t("Filter History Records")}>

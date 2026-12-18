@@ -305,13 +305,13 @@ describe("project-scoped agents page", () => {
     expect(screen.getByRole("button", { name: "All Agents (2)" })).toBeInTheDocument();
     expect(screen.queryByText("Select an agent to inspect its metrics and incidents.")).not.toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Resource Use" })).toBeInTheDocument();
-    expect(screen.getByRole("columnheader", { name: "Activity" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Activity" })).not.toBeInTheDocument();
     expect(rosterHead.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+      "Status And Problem",
       "Agent Name",
       "Resource Use",
       "Health Checks",
       "Security Checks",
-      "Activity",
       "Actions",
     ]);
     expect(screen.queryByRole("columnheader", { name: "Application API" })).not.toBeInTheDocument();

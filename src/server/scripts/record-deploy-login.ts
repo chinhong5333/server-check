@@ -1,7 +1,6 @@
-import { z } from "zod";
 import { loadConfig } from "../config.js";
 import { closePool, getPool } from "../db.js";
-import { isGithubRunnerIp, sshClientIp } from "../services/deploy-login.js";
+import { fetchGithubRunnerRanges, isGithubRunnerIp, sshClientIp } from "../services/deploy-login.js";
 import { normalizeIp } from "../services/security.js";
 
 /**
@@ -13,10 +12,7 @@ async function main(): Promise<string> {
   const ip = sshClientIp(process.env.SSH_CONNECTION);
   if (!ip) return "Not started over SSH; no deploy login to record.";
   const deployedAt = Date.now();
-  const response = await fetch("https://api.github.com/meta", { headers: { "User-Agent": "server-check" }, signal: AbortSignal.timeout(5000) });
-  if (!response.ok) throw new Error(`GitHub address list returned HTTP ${response.status}`);
-  const { actions } = z.object({ actions: z.array(z.string()) }).parse(await response.json());
-  if (!isGithubRunnerIp(ip, actions)) return "This deploy was not started by GitHub Actions; its login alerts like any other.";
+  if (!isGithubRunnerIp(ip, await fetchGithubRunnerRanges())) return "This deploy was not started by GitHub Actions; its login alerts like any other.";
   await getPool(loadConfig()).execute(
     "INSERT INTO deploy_logins (ip_address, deployed_at, created_at, updated_at, is_delete) VALUES (?, ?, ?, ?, 0)",
     [normalizeIp(ip), deployedAt, deployedAt, deployedAt]);

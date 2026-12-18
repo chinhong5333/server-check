@@ -1,5 +1,5 @@
 import { hasPermission } from "../../shared/permissions";
-import { Activity, ArrowLeft, Eye, KeyRound, LockKeyhole, Pencil, Plus, Search, Server, ShieldAlert, Trash2, TriangleAlert, X } from "lucide-react";
+import { Activity, ArrowLeft, Eye, KeyRound, LockKeyhole, Pencil, Plus, Search, Server, ShieldAlert, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
@@ -18,7 +18,7 @@ import { isHeartbeatOverdue } from "../../shared/heartbeat";
 import { DEFAULT_SECURITY_CHECKS, type SecurityChecks } from "../../shared/security";
 import { AgentForm, SECTION_ICONS } from "../components/AgentForm";
 import { agentStateCauseText } from "../components/AgentStateDisplay";
-import { StatusBadge } from "../components/StatusBadge";
+import { statusConfig } from "../components/StatusBadge";
 import { AgentRosterChecks } from "../components/AgentRosterChecks";
 import { AgentRosterSecurity } from "../components/AgentRosterSecurity";
 import { AgentActionsMenu } from "../components/AgentActionsMenu";
@@ -40,9 +40,7 @@ import {
   formatLoadAverage,
   formatRelativeTime,
   utilizationFromAvailable,
-  serverUptimeText,
   serverUptimeShortText,
-  formatShortAge,
   formatShortDate
 } from "../lib/format";
 import { statusClock } from "../lib/status-clock";
@@ -54,37 +52,34 @@ function heartbeatOverdueAt(agent: AgentSummary, asOf: number): boolean {
   return agent.last_heartbeat_at !== null && isHeartbeatOverdue(asOf, agent.last_heartbeat_at, agent.heartbeat_interval_seconds);
 }
 
-/** The status reason under the agent name; on phone cards an overdue agent also shows how long it has been silent. */
-function AgentRosterCause({ agent, fetchedAt }: { agent: AgentSummary; fetchedAt: number | null }) {
+/** Status And Problem cell: the status on a solid colour block, with the problem in a darker box underneath. */
+function AgentRosterStatus({ agent }: { agent: AgentSummary }) {
+  const config = statusConfig[agent.status];
+  const Icon = config.icon;
   const cause = agentStateCauseText(agent.status, agent.probable_cause);
-  if (!cause) return null;
-  const asOf = statusClock(fetchedAt);
-  const overdue = heartbeatOverdueAt(agent, asOf) && agent.last_heartbeat_at !== null;
-  return <p className="roster-identity__cause" title={cause}>
-    {overdue ? <Activity className="roster-identity__cause-icon" aria-hidden="true" /> : null}
-    <span>{cause}{overdue && agent.last_heartbeat_at !== null ? <span className="roster-identity__cause-age"> · {formatShortAge(agent.last_heartbeat_at, asOf)}</span> : null}</span>
-  </p>;
+  return <div className="roster-status">
+    <span className="roster-status__label"><Icon aria-hidden="true" />{config.label}</span>
+    {cause ? <p className="roster-status__message">{cause}</p> : null}
+  </div>;
 }
 
-function AgentHeartbeatStatus({ agent, fetchedAt }: { agent: AgentSummary; fetchedAt: number | null }) {
+/** One line under the agent name: when it last reported and how long the server has been up. Red while the heartbeat is overdue. */
+function AgentRosterPulse({ agent, fetchedAt }: { agent: AgentSummary; fetchedAt: number | null }) {
   const asOf = statusClock(fetchedAt);
-  const heartbeatOverdue = heartbeatOverdueAt(agent, asOf);
+  const overdue = heartbeatOverdueAt(agent, asOf);
+  const live = agent.last_heartbeat_at !== null && !overdue && agent.status !== "stale" && agent.status !== "new";
   const uptimeStale = agent.uptime_received_at != null
     && isHeartbeatOverdue(asOf, agent.uptime_received_at, agent.heartbeat_interval_seconds);
-
-  const live = agent.last_heartbeat_at !== null && !heartbeatOverdue && agent.status !== "stale" && agent.status !== "new";
-
-  return (
-    <div className="agent-report-stack">
-      <div className="agent-heartbeat"><small>{t("Last Heartbeat")}</small>
-        <span className={`roster-heartbeat-value${heartbeatOverdue ? " roster-heartbeat-value--overdue" : ""}`}><span className={`live-dot live-dot--${live ? "live" : "idle"}`} aria-hidden="true" /><span className="numeric"><span className="roster-time--long">{formatRelativeTime(agent.last_heartbeat_at, asOf)}</span><span className="roster-time--short">{formatRelativeTime(agent.last_heartbeat_at, asOf, "narrow")}</span></span>
-          {heartbeatOverdue ? <span className="roster-overdue"><TriangleAlert aria-hidden="true" />{t("Overdue")}</span> : null}
-        </span>
-      </div>
-      <div><small>{uptimeStale ? t("Last Reported Uptime") : t("Server Uptime")}</small>
-        <span className="numeric"><span className="roster-time--long">{serverUptimeText(agent.uptime_seconds ?? null)}</span><span className="roster-time--short">{serverUptimeShortText(agent.uptime_seconds ?? null)}</span></span></div>
-    </div>
-  );
+  return <p className={`roster-pulse${overdue ? " roster-pulse--overdue" : ""}`}>
+    <span className="roster-pulse__beat" title={agent.last_heartbeat_at ? new Date(agent.last_heartbeat_at).toISOString() : undefined}>
+      <span className={`live-dot live-dot--${live ? "live" : "idle"}`} aria-hidden="true" />
+      <span className="visually-hidden">{t("Last Heartbeat")}</span>
+      <span className="numeric">{agent.last_heartbeat_at === null ? t("No Heartbeat Yet") : formatRelativeTime(agent.last_heartbeat_at, asOf, "narrow")}</span>
+      {overdue ? <span className="visually-hidden">{t("Overdue")}</span> : null}
+    </span>
+    {agent.uptime_seconds != null ? <span className="roster-pulse__uptime" title={uptimeStale ? t("Last Reported Uptime") : t("Server Uptime")}>
+      {t("Up {0}", serverUptimeShortText(agent.uptime_seconds))}</span> : null}
+  </p>;
 }
 
 function AgentRosterResources({ agent, fetchedAt }: { agent: AgentSummary; fetchedAt: number | null }) {
@@ -518,7 +513,6 @@ export function InstallAgentPage() {
             </ol>
           </nav>
           <h1>{t("Operations Overview")}</h1>
-          <p>{t("Monitor server health and manage every agent registered to this project.")}</p>
         </div>
         <button
           hidden={!hasPermission(user, "edit_agent_settings")}
@@ -845,11 +839,11 @@ export function InstallAgentPage() {
               </caption>
               <thead>
                 <tr>
+                  <th scope="col">{t("Status And Problem")}</th>
                   <th scope="col">{t("Agent Name")}</th>
                   <th scope="col">{t("Resource Use")}</th>
                   <th scope="col">{t("Health Checks")}</th>
                   <th scope="col">{t("Security Checks")}</th>
-                  <th scope="col">{t("Activity")}</th>
                   <th scope="col"><span className="visually-hidden">{t("Actions")}</span></th>
                 </tr>
               </thead>
@@ -861,17 +855,16 @@ export function InstallAgentPage() {
                       || window.getSelection()?.toString()) return;
                     navigate(`${projectBase}/agents/${encodeURIComponent(agent.id)}`);
                   }}>
+                    <td className={`roster-status-cell roster-status-cell--${agent.status}`} data-label={t("Status And Problem")}>
+                      <AgentRosterStatus agent={agent} />
+                    </td>
                     <th scope="row" data-label={t("Agent Name")} className="server-cell">
-                      <div className="roster-identity-row">
-                      <span className={`status-tile status-tile--${agent.status}`} aria-hidden="true"><Server /></span>
                       <div className="roster-identity">
                         <span className="entity-name"><Link className="roster-agent-link" title={t("View Agent Detail")}
                           aria-label={t("View Agent Detail For {0}", agent.server_name)} to={`${projectBase}/agents/${encodeURIComponent(agent.id)}`}>
                           <strong title={agent.server_name}>{agent.server_name}</strong></Link><MaintenanceIcon maintenance={agent.maintenance} /></span>
-                        <div className="roster-identity__meta"><StatusBadge status={agent.status} />
-                          <span>{agent.agent_version ? `v${agent.agent_version}` : t("Version Pending")}</span></div>
-                        <AgentRosterCause agent={agent} fetchedAt={agents.fetchedAt} />
-                      </div>
+                        <span className="roster-version">{agent.agent_version ? `v${agent.agent_version}` : t("Version Pending")}</span>
+                        <AgentRosterPulse agent={agent} fetchedAt={agents.fetchedAt} />
                       </div>
                     </th>
                     <td className="roster-resources-cell" data-label={t("Resource Use")}>
@@ -882,13 +875,6 @@ export function InstallAgentPage() {
                     </td>
                     <td className="roster-security-cell" data-label={t("Security Checks")}>
                       <AgentRosterSecurity agent={agent} />
-                    </td>
-                    <td
-                      data-label={t("Activity")}
-                      className="agent-heartbeat-cell"
-                      title={agent.last_heartbeat_at ? new Date(agent.last_heartbeat_at).toISOString() : undefined}
-                    >
-                      <AgentHeartbeatStatus agent={agent} fetchedAt={agents.fetchedAt} />
                     </td>
                     <td className="row-action">
                       <div className="agent-row-actions">

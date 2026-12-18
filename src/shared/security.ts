@@ -136,7 +136,7 @@ export type IntegrityStatus = "verified" | "accepted" | "modified" | "not_tracke
 export interface LoginIp {
   id: string;
   ip_address: string;
-  /** Two-letter country code, looked up on this server; null for private addresses and unknown ones. */
+  /** Two-letter country code: the offline country file first, then online lookup services; null for private addresses and unknown ones. */
   country_code: string | null;
   status: LoginIpStatus;
   source: "history" | "login" | "manual";
@@ -147,6 +147,12 @@ export interface LoginIp {
   first_seen_at: number | null;
   last_seen_at: number | null;
   reviewed_at: number | null;
+  /**
+   * Where the IP is known from. you / admin: the admin reading the list, or another active admin, signed in to Server Check
+   * from it. github: one of GitHub's published Actions runners, which anyone can use, so it is not proof of a safe login.
+   * Information only; it never changes the status.
+   */
+  known_source: "you" | "admin" | "github" | null;
 }
 
 /** True while nobody has decided on this IP yet: a new login, a legacy learned IP, or an IP from the server's logs still unsafe by default. */

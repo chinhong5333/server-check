@@ -14,7 +14,8 @@ import { AppError, asyncHandler } from "../errors.js";
 import { authenticate, requirePermission } from "../middleware/auth.js";
 import { requireCsrf } from "../middleware/csrf.js";
 import { cancelIncidentAlerts, lockAgentAlerts } from "../services/alert-queue.js";
-import { ipCountryCode } from "../services/ip-location.js";
+import { getGithubRunnerCheck } from "../services/deploy-login.js";
+import { ipCountryCodes, isPublicIp } from "../services/ip-location.js";
 import { acceptCurrentScript, normalizeIp, readSecurityState } from "../services/security.js";
 
 const emptyQuerySchema = z.object({}).strict();
@@ -33,18 +34,41 @@ async function findAgent(config: AppConfig, agentId: string) {
   return rows[0];
 }
 
-async function listLoginIps(config: AppConfig, projectId: string | number): Promise<LoginIp[]> {
+/** Public IPs that active admins signed in to Server Check from; the value is true when the given user is one of them. */
+async function listSignInIps(config: AppConfig, userId: string | number): Promise<Map<string, boolean>> {
+  const [rows] = await getPool(config).execute<RowDataPacket[]>(
+    `SELECT s.ip_address, MAX(s.user_id = ?) AS own FROM user_sessions s INNER JOIN internal_users u ON u.id = s.user_id
+     WHERE s.ip_address IS NOT NULL AND s.is_delete = 0 AND u.is_delete = 0 AND u.is_disabled = 0 GROUP BY s.ip_address`, [userId]);
+  const ips = new Map<string, boolean>();
+  for (const row of rows) {
+    const ip = normalizeIp(String(row.ip_address));
+    // A private address is a proxy or this server itself, so it says nothing about who signed in.
+    if (isPublicIp(ip)) ips.set(ip, ips.get(ip) === true || Number(row.own) === 1);
+  }
+  return ips;
+}
+
+async function listLoginIps(config: AppConfig, projectId: string | number, userId: string | number): Promise<LoginIp[]> {
+  const [signInIps, isGithubRunner] = await Promise.all([listSignInIps(config, userId), getGithubRunnerCheck()]);
   const [rows] = await getPool(config).execute<RowDataPacket[]>(
     `SELECT ip.public_id, ip.ip_address, ip.status, ip.source, ip.label, ip.login_count, ip.last_user, a.server_name AS last_server_name,
             ip.first_seen_at, ip.last_seen_at, ip.reviewed_at
      FROM project_login_ips ip LEFT JOIN agents a ON a.id = ip.last_agent_id
      WHERE ip.project_id = ? AND ip.is_delete = 0
      ORDER BY FIELD(ip.status, 'unsafe', 'new', 'learned', 'safe'), ip.last_seen_at DESC, ip.id DESC LIMIT 500`, [projectId]);
+  const countries = await ipCountryCodes(config, rows.map((row) => normalizeIp(String(row.ip_address))));
   const time = (value: unknown) => (value == null ? null : Number(value));
+  const knownSource = (value: string): LoginIp["known_source"] => {
+    const ip = normalizeIp(value);
+    const own = signInIps.get(ip);
+    if (own !== undefined) return own ? "you" : "admin";
+    return isGithubRunner(ip) ? "github" : null;
+  };
   return rows.map((row) => ({
-    id: row.public_id, ip_address: row.ip_address, country_code: ipCountryCode(String(row.ip_address)), status: row.status as LoginIpStatus, source: row.source as LoginIp["source"],
+    id: row.public_id, ip_address: row.ip_address, country_code: countries.get(normalizeIp(String(row.ip_address))) ?? null, status: row.status as LoginIpStatus, source: row.source as LoginIp["source"],
     label: row.label, login_count: Number(row.login_count), last_user: row.last_user ?? null, last_server_name: row.last_server_name ?? null,
-    first_seen_at: time(row.first_seen_at), last_seen_at: time(row.last_seen_at), reviewed_at: time(row.reviewed_at)
+    first_seen_at: time(row.first_seen_at), last_seen_at: time(row.last_seen_at), reviewed_at: time(row.reviewed_at),
+    known_source: knownSource(String(row.ip_address))
   }));
 }
 
@@ -127,7 +151,7 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
         details: json(row.details_json), opened_at: Number(row.opened_at), updated_at: Number(row.updated_at)
       })),
       login_history_learned_at: state.login_history_at,
-      login_ips: await listLoginIps(config, agent.project_id),
+      login_ips: await listLoginIps(config, agent.project_id, request.auth!.userInternalId),
       checks: readSecurityChecks(agent.security_checks_json)
     };
     response.json(body);

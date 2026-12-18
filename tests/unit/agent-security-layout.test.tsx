@@ -23,7 +23,7 @@ const security: AgentSecurityResponse = {
   open_events: [{ id: "e1", incident_type: "unknown_login", severity: "critical", probable_cause: "SSH login from a new IP (198.51.100.7)",
     details: { ips: ["198.51.100.7"] }, opened_at: now, updated_at: now }],
   login_history_learned_at: now,
-  login_ips: [{ id: "ip1", ip_address: "198.51.100.7", country_code: "MY", status: "new", source: "login", label: "", login_count: 1, last_user: "root",
+  login_ips: [{ id: "ip1", ip_address: "198.51.100.7", country_code: "MY", known_source: null, status: "new", source: "login", label: "", login_count: 1, last_user: "root",
     last_server_name: null, first_seen_at: now, last_seen_at: now, reviewed_at: null }],
   checks: { ssh_logins: true, watched_files: true, listening_ports: true, cloud_assist: true, agent_self_check: true }
 };
@@ -128,9 +128,9 @@ describe("SSH login IP list", () => {
     apiFetch.mockResolvedValue({ ...security, open_events: [], login_ips: [historyIp] });
     render(<ToastProvider><AgentSecurity agentId={agentId} canManage /></ToastProvider>);
     const access = await screen.findByRole("region", { name: "Access" });
-    // Short line: where, how often, when. The rest stays in the tooltip.
+    // Short text: the IP, where, how often, when. The rest stays in the tooltip.
     const details = within(access).getByTitle(/From Server Logs, Not Reviewed · root/);
-    expect(details).toHaveTextContent(/^Malaysia 1 Login · \w{3} \d{1,2}, \d{1,2}:\d{2}\s[AP]M$/);
+    expect(details).toHaveTextContent(/^192\.0\.2\.10\s?Malaysia\s?1 Login · \w{3} \d{1,2}, \d{1,2}:\d{2}\s[AP]M$/);
     fireEvent.click(within(access).getByRole("button", { name: "Show SSH Logins Guide" }));
     expect(screen.getByRole("dialog", { name: "SSH Logins Guide" })).toHaveTextContent(/start unsafe/);
     expect(within(access).getByRole("button", { name: "Mark 192.0.2.10 Safe" })).toBeInTheDocument();
@@ -163,6 +163,47 @@ describe("SSH login IP list", () => {
     const list = document.getElementById(toggle.getAttribute("aria-controls")!);
     expect(list).not.toHaveAttribute("data-collapsed");
     expect(list).toHaveAttribute("data-expanded");
+  });
+
+  it("opens each list in a dialog from its phone button, with every row, search and a close button", () => {
+    const base = security.login_ips[0]!;
+    const entries = [base, { ...base, id: "ip2", ip_address: "192.0.2.9", country_code: "US" },
+      { ...base, id: "ip3", ip_address: "203.0.113.24", status: "safe" as const, reviewed_at: now }];
+    render(<ToastProvider><LoginIpList agentId={agentId} loginIps={entries} learnedAt={now} canManage onChanged={() => undefined}
+      status={{ label: "Needs Review", tone: "warning", Icon: () => null }} lastLogin={null} /></ToastProvider>);
+    const sheet = document.getElementById(`login-ips-sheet-${agentId}`)!;
+    const detectedButton = screen.getByRole("button", { name: /^Detected IPs Need A Decision/ });
+    expect(sheet).not.toHaveAttribute("open");
+
+    fireEvent.click(detectedButton);
+    expect(sheet).toHaveAttribute("open");
+    expect(within(sheet).getByRole("heading", { name: /Detected IPs/ })).toHaveTextContent("2");
+    expect(within(sheet).getAllByRole("button", { name: /^Mark .+ Safe$/ })).toHaveLength(2);
+    const search = within(sheet).getByRole("searchbox", { name: "Search IP Or Country" });
+    fireEvent.change(search, { target: { value: "united" } });
+    expect(within(sheet).getAllByRole("button", { name: /^Mark .+ Safe$/ }).map((button) => button.getAttribute("aria-label"))).toEqual(["Mark 192.0.2.9 Safe"]);
+    fireEvent.change(search, { target: { value: "zzz" } });
+    expect(within(sheet).getByText("No IPs Match zzz")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(sheet).not.toHaveAttribute("open");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Safe IPs Never Alert/ }));
+    expect(within(sheet).getByRole("heading", { name: /Safe IPs/ })).toHaveTextContent("1");
+    expect(within(sheet).getByText("203.0.113.24")).toBeInTheDocument();
+    expect(within(sheet).getByRole("searchbox")).toHaveValue("");
+  });
+});
+
+describe("IP country data credit", () => {
+  it("credits each country data source under the list with a link that opens safely in a new tab", () => {
+    renderList();
+    for (const [name, href] of [["ip-location-db", "https://github.com/sapics/ip-location-db"], ["DB-IP", "https://db-ip.com"],
+      ["IPLocate.io", "https://www.iplocate.io"]] as const) {
+      const link = screen.getByRole("link", { name });
+      expect(link).toHaveAttribute("href", href);
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      expect(link.parentElement).toHaveTextContent(/^IP address data powered by/);
+    }
   });
 });
 

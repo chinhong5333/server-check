@@ -75,7 +75,7 @@ describe("Merged heartbeat summary", () => {
   it("does not hide a failing health check when the heartbeat is on time", () => {
     render(<AgentHeartbeatSummary agent={{ ...agent, status: "critical", probable_cause: "The middleware API did not return HTTP 200" }} help={null} />);
     expect(screen.getByText("Critical")).toBeInTheDocument();
-    expect(screen.getByText("Requires Attention")).toBeInTheDocument();
+    expect(screen.queryByText("Requires Attention")).not.toBeInTheDocument();
     expect(screen.getByText("The middleware API did not return HTTP 200")).toBeInTheDocument();
     expect(screen.getByText("Time Until Marked Overdue")).toBeInTheDocument();
     expect(screen.queryByText("Receiving Heartbeats")).not.toBeInTheDocument();

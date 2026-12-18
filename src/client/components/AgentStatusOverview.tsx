@@ -88,7 +88,7 @@ export function AgentStatusOverview({ agent, help, readings, notificationsMuted 
     <div className="agent-overview__meta">
       <StatusBadge status={summary.status} />
       {/* A healthy badge already says heartbeats are arriving. */}
-      {summary.status === "healthy" ? null : <span className={`agent-overview__qualifier${summary.overdue ? " agent-heartbeat-summary__overdue" : ""}`}>{summary.qualifier}</span>}
+      {summary.status === "healthy" || !summary.qualifier ? null : <span className={`agent-overview__qualifier${summary.overdue ? " agent-heartbeat-summary__overdue" : ""}`}>{summary.qualifier}</span>}
       <span>{t("Agent Version")}{" "}<strong className="numeric">{agent.agent_version ?? t("Not Reported")}</strong></span>
       <span>{t("Server Uptime")}{" "}<strong className="numeric">{serverUptimeText(agent.uptime_seconds)}</strong></span>
       <span>{t("Alert If No Heartbeat For")}{" "}<strong>{t("{0} + {1} Seconds", heartbeatDuration(agent.heartbeat_interval_seconds * 1000), HEARTBEAT_GRACE_SECONDS)}</strong></span>

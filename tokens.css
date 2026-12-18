@@ -32,11 +32,13 @@
   --color-warning-line: #FEDF89;
   --color-warning-fill: #F79009;
   --color-warning-solid: #B54708;
+  --color-warning-edge: #DC6803;
   --color-error: #B42318;
   --color-error-surface: #FEF3F2;
   --color-error-line: #FECDCA;
   --color-error-fill: #F04438;
   --color-error-solid: #D92D20;
+  --color-error-edge: #D92D20;
   --color-info-surface: #EEF4FF;
   --color-violet: #5925DC;
   --color-violet-surface: #F4F3FF;
@@ -142,11 +144,13 @@
     --color-warning-line: rgb(237 180 87 / 0.3);
     --color-warning-fill: #E09A3A;
     --color-warning-solid: #A65A16;
+    --color-warning-edge: #E09A3A;
     --color-error: #F08680;
     --color-error-surface: rgb(240 134 128 / 0.11);
     --color-error-line: rgb(240 134 128 / 0.32);
     --color-error-fill: #E2645C;
     --color-error-solid: #C3392F;
+    --color-error-edge: #E2645C;
     --color-info-surface: rgb(110 151 245 / 0.12);
     --color-violet: #B4A6F5;
     --color-violet-surface: rgb(180 166 245 / 0.12);
