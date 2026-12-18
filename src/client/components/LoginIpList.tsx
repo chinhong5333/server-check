@@ -54,6 +54,17 @@ function summarize(entry: LoginIp): string {
   return parts.map((part) => part === entry.label ? part : part.replace(/ /g, "\u00a0")).join(" · ");
 }
 
+/** True when the search text is part of the IP, its country or your note. An empty search matches everything. */
+const matches = (entry: LoginIp, needle: string): boolean => !needle
+  || [entry.ip_address, location(entry), entry.label].some((text) => text.toLowerCase().includes(needle));
+
+/** The IP with the searched part highlighted. */
+function IpText({ ip, needle }: { ip: string; needle: string }) {
+  const at = needle ? ip.toLowerCase().indexOf(needle) : -1;
+  if (at < 0) return <code>{ip}</code>;
+  return <code>{ip.slice(0, at)}<mark>{ip.slice(at, at + needle.length)}</mark>{ip.slice(at + needle.length)}</code>;
+}
+
 /** Everything known about an IP, shown on hover: adds who logged in, on which server, the exact time and where the IP came from. */
 function describe(entry: LoginIp): string {
   const parts = [location(entry)];
@@ -125,6 +136,10 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
   const [sheet, setSheet] = useState<"detected" | "safe" | null>(null);
   const [sheetTrigger, setSheetTrigger] = useState<HTMLButtonElement | null>(null);
   const [query, setQuery] = useState("");
+  /** Wider screens: one search box in the header filters both lists. Phones search inside each list's own screen. */
+  const [filter, setFilter] = useState("");
+  const filterInput = useRef<HTMLInputElement>(null);
+  const filterNeedle = filter.trim().toLowerCase();
 
   const detected = loginIps.filter((entry) => entry.status !== "safe");
   const safe = loginIps.filter((entry) => entry.status === "safe");
@@ -207,7 +222,17 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
     })}</ul>;
   }
 
-  function rows(group: "detected" | "safe", entries: LoginIp[]) {
+  /** A list's count: the total, or "3 Of 15" while the search box filters it. */
+  function listCount(entries: LoginIp[]) {
+    return <span className="agent-security__ip-count" data-filtered={filterNeedle ? true : undefined}>
+      {filterNeedle ? t("{0} Of {1}", entries.filter((entry) => matches(entry, filterNeedle)).length, entries.length) : entries.length}</span>;
+  }
+
+  function rows(group: "detected" | "safe", all: LoginIp[]) {
+    const entries = all.filter((entry) => matches(entry, filterNeedle));
+    if (!entries.length) return <div className="agent-security__ip-empty agent-security__ip-empty--filtered">
+      <div><strong>{t("No IPs Match {0}", filter.trim())}</strong>
+        <p>{all.length === 1 ? t("1 IP is hidden by the search.") : t("{0} IPs are hidden by the search.", all.length)}</p></div></div>;
     const listId = `login-ips-${group}-${agentId}`;
     const collapsible = entries.length > COLLAPSED_IP_ROWS;
     const fitsWide = entries.length <= WIDE_COLLAPSED_IP_ROWS;
@@ -226,7 +251,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
         return <li key={entry.id} aria-busy={saving || undefined} data-known-source={entry.status !== "safe" && entry.known_source ? entry.known_source : undefined}>
           <span className={`status status--${view.tone} agent-security__ip-status`} title={view.hint}><view.Icon aria-hidden="true" />{view.label}</span>
           <div className="agent-security__ip-main" title={describe(entry)}>
-            <code>{entry.ip_address}</code>
+            <IpText ip={entry.ip_address} needle={filterNeedle} />
             <CountryBadge entry={entry} />
             <span className="agent-security__ip-meta">{summarize(entry)}</span>
           </div>
@@ -259,7 +284,8 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
         {open ? t("Show Less") : t("Show All {0}", entries.length)}</button> : null}
       {/* Nothing hidden: the same bottom bar says so. Shown when the list fits (5 stacked, 10 side by side). */}
       <p className="agent-security__ip-all" data-narrow-hidden={collapsible ? true : undefined} data-fits-wide={fitsWide ? true : undefined}>
-        <CheckCheck aria-hidden="true" />{entries.length === 1 ? t("1 IP Shown") : t("All {0} IPs Shown", entries.length)}</p>
+        <CheckCheck aria-hidden="true" />{filterNeedle ? t("{0} Of {1} IPs Match", entries.length, all.length)
+          : entries.length === 1 ? t("1 IP Shown") : t("All {0} IPs Shown", entries.length)}</p>
     </>;
   }
 
@@ -286,8 +312,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
   }
   function closeSheet() { setSheet(null); setQuery(""); }
   const needle = query.trim().toLowerCase();
-  const sheetEntries = (sheet === "safe" ? safe : detected).filter((entry) => !needle
-    || [entry.ip_address, location(entry), entry.label ?? ""].some((text) => text.toLowerCase().includes(needle)));
+  const sheetEntries = (sheet === "safe" ? safe : detected).filter((entry) => matches(entry, needle));
   const sheetEmpty = sheet === "safe"
     ? { title: t("No Acknowledged IPs Yet"), text: t("Acknowledge an IP and it appears here. An acknowledged IP never raises a login alert.") }
     : { title: loginIps.length ? t("All IPs Reviewed") : t("No SSH Logins Detected Yet"),
@@ -313,6 +338,16 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
     <header className="agent-health-panel__header">
       <div className="agent-health-panel__identity"><LogIn aria-hidden="true" /><h4 id="agent-login-ips-title">{t("SSH Logins")}</h4>{help}</div>
       <div className="agent-security__ips-head-actions">
+        {loginIps.length ? <div className="watched-files__search agent-security__ip-search" role="search">
+          <Search aria-hidden="true" />
+          <input ref={filterInput} type="search" value={filter} aria-label={t("Search IP Or Country")} placeholder={t("Search IP Or Country")}
+            autoComplete="off" spellCheck={false} onChange={(change) => setFilter(change.target.value)}
+            onKeyDown={(key) => { if (key.key === "Escape") setFilter(""); }} />
+          {filter ? <button type="button" aria-label={t("Clear Search")} title={t("Clear Search")}
+            onClick={() => { setFilter(""); filterInput.current?.focus(); }}><X aria-hidden="true" /></button> : null}
+        </div> : null}
+        <span className="visually-hidden" role="status">{filterNeedle
+          ? t("{0} Of {1} IPs Match", loginIps.filter((entry) => matches(entry, filterNeedle)).length, loginIps.length) : ""}</span>
         {canManage ? <button ref={addButton} type="button" className="button button--secondary agent-security__ip-add"
           aria-haspopup="dialog" onClick={() => { setError(""); setAdding(true); }}>
           <Plus aria-hidden="true" />{t("Add IP Manually")}</button> : null}
@@ -321,7 +356,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
     </header>
     {offBar}
     <div className="agent-security__ips-body">
-      {learnedAt === null ? <p className="field__help">{t("Learning the IPs already in this server's SSH logs. This takes one or two agent runs.")}</p> : null}
+      {learnedAt === null && !offBar ? <p className="field__help">{t("Learning the IPs already in this server's SSH logs. This takes one or two agent runs.")}</p> : null}
       {lastLogin ? <LastLoginStrip login={lastLogin} entry={loginIps.find((entry) => comparableIp(entry.ip_address) === comparableIp(lastLogin.ip)) ?? null} /> : null}
 
       {error && !adding && sheet === null ? <p role="alert" className="field__help--error">{error}</p> : null}
@@ -330,11 +365,11 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
           where styles.css puts Detected IPs first because they need a decision. */}
       <div className="agent-security__ip-groups">
       {safe.length ? <div className="agent-security__ip-group agent-security__ip-block--safe">
-        <h5 className="agent-security__ip-heading">{t("Acknowledged IPs")} <span className="agent-security__ip-count">{safe.length}</span></h5>
+        <h5 className="agent-security__ip-heading">{t("Acknowledged IPs")} {listCount(safe)}</h5>
         <div className="agent-security__ip-block">{rows("safe", safe)}</div>
       </div> : null}
       <div className="agent-security__ip-group">
-      <h5 className="agent-security__ip-heading">{t("Detected IPs")} <span className="agent-security__ip-count">{detected.length}</span></h5>
+      <h5 className="agent-security__ip-heading">{t("Detected IPs")} {listCount(detected)}</h5>
       {detected.length ? <div className="agent-security__ip-block">
         {rows("detected", detected)}
       </div> : <div className="agent-security__ip-empty" role="status">

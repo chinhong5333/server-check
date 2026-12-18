@@ -73,8 +73,9 @@ export function isSecurityEventType(type: string): type is SecurityEventType {
 }
 
 /**
- * Per-agent switches for the five security checks. Off only stops analysis: the agent still reports and the server
- * still stores the data and moves its baseline, so turning a check back on never alerts on changes made while it was off.
+ * Per-agent switches for the five security checks. The agent always reports everything; the server drops the data of a check
+ * that is off and raises no alerts for it. Turned back on, the check learns a new baseline from its first report, so it never
+ * alerts on changes made while it was off. Agent Self-Check keeps its script hash and result even while off.
  */
 export const securityChecksSchema = z.object({
   ssh_logins: z.boolean(), watched_files: z.boolean(), listening_ports: z.boolean(), cloud_assist: z.boolean(), agent_self_check: z.boolean()
@@ -173,6 +174,8 @@ export interface AgentSecurityResponse {
   /** When this agent's existing SSH logs were learned; null while waiting for the agent to send them. */
   login_history_learned_at: number | null;
   login_ips: LoginIp[];
-  /** Which checks raise alerts for this agent; off checks still show their data. */
+  /** Which checks are on for this agent. The server keeps no data for checks that are off, except Agent Self-Check. */
   checks: SecurityChecks;
+  /** Checks with nothing saved to compare with yet: before their first report, or just after being turned on. */
+  awaiting_checks: SecurityCheckKey[];
 }

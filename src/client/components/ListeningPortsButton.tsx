@@ -1,6 +1,7 @@
 import { List, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { t } from "../i18n";
+import { LastCheckBadge } from "./LastCheckBadge";
 import { ModalDialog } from "./ModalDialog";
 
 type Filter = "all" | "public" | "local" | "ftp";
@@ -18,8 +19,9 @@ function splitListeners(listeners: string[]): Row[] {
   }).sort((a, b) => Number(a.port) - Number(b.port) || a.address.localeCompare(b.address));
 }
 
-/** Button under the Open Ports count; opens every listening address and port in a filterable table. FTP (21) is tinted red. */
-export function ListeningPortsButton({ listeners }: { listeners: string[] }) {
+/** Button under the Open Ports count; opens every listening address and port in a filterable table. FTP (21) is tinted red.
+ * checkedAt is when the report with these ports arrived. */
+export function ListeningPortsButton({ listeners, checkedAt }: { listeners: string[]; checkedAt: number }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const trigger = useRef<HTMLButtonElement>(null);
@@ -46,9 +48,10 @@ export function ListeningPortsButton({ listeners }: { listeners: string[] }) {
             className={`agent-security__files-filter${value === "ftp" ? " agent-security__files-filter--changed" : ""}`} onClick={() => setFilter(value)}>
             {label}<span>{count(value)}</span></button>)}
         </div>
-        <p className="agent-security__files-total">{t("Total {0} Ports", rows.length)}</p>
+        <div className="agent-security__files-side"><LastCheckBadge at={checkedAt} />
+          <p className="agent-security__files-total">{t("Total {0} Ports", rows.length)}</p></div>
       </div>
-      <div className="agent-security__ports-wrap">
+      <div className="watched-files__scroll">
         <table className="agent-security__files agent-security__ports">
           <thead><tr><th scope="col">{t("Port")}</th><th scope="col">{t("Address")}</th><th scope="col">{t("Exposure")}</th><th scope="col">{t("Service")}</th></tr></thead>
           <tbody>{shown.map((row) => <tr key={`${row.address}:${row.port}`} className={row.port === "21" ? "is-changed" : undefined}>

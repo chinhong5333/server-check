@@ -2,14 +2,16 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
+import type { PoolConnection } from "mysql2/promise";
 import { describe, expect, it } from "vitest";
 import { telemetryPayloadSchema } from "../../src/shared/contracts.js";
-import { DEFAULT_SECURITY_CHECKS, type LoginIpStatus, type SecurityReport } from "../../src/shared/security.js";
+import { DEFAULT_SECURITY_CHECKS, type LoginIpStatus, type SecurityChecks, type SecurityReport } from "../../src/shared/security.js";
 import { generateAgentScript } from "../../src/server/services/agent-script.js";
 import {
-  acceptCurrentScript, alertingEvents, compareWatchedFiles, CONFIRM_REPORTS, evaluateSecurityReport, readSecurityState, scriptBodyForIntegrity,
+  acceptCurrentScript, awaitingChecks, compareWatchedFiles, CONFIRM_REPORTS, evaluateSecurityReport, processSecurityReport, readSecurityState, scriptBodyForIntegrity,
   type SecurityEvaluation, type SecurityState
 } from "../../src/server/services/security.js";
+import type { AgentIdentity } from "../../src/server/services/incidents.js";
 import { isDeployLogin, isGithubRunnerIp, sshClientIp } from "../../src/server/services/deploy-login.js";
 import { sha256 } from "../../src/server/security/crypto.js";
 
@@ -174,14 +176,79 @@ describe("security report rules", () => {
       .toEqual(["file_changed", "listening_ports_changed"]);
   });
 
-  it("drops alerts for a check that is off but still moves its baseline, so turning it back on stays quiet", () => {
-    const opened = repeat(baseline(), report({ listening_ports: ["0.0.0.0:22", "0.0.0.0:443", "0.0.0.0:4444"],
-      cloud_assist: { installed: true, task_ids: ["t-hzold0001", "t-hznew0002"], script_line_count: 2 } }));
-    const portsOff = { ...DEFAULT_SECURITY_CHECKS, listening_ports: false };
-    expect(alertingEvents(opened.events, portsOff).map((event) => event.type)).toEqual(["cloud_assist_task"]);
-    const later = repeat(opened.state, report({ listening_ports: ["0.0.0.0:22", "0.0.0.0:443", "0.0.0.0:4444"],
-      cloud_assist: { installed: true, task_ids: ["t-hzold0001", "t-hznew0002"], script_line_count: 2 } }));
-    expect(alertingEvents(later.events, DEFAULT_SECURITY_CHECKS)).toEqual([]);
+  describe("checks that are off", () => {
+    const SHARED_OFF: SecurityChecks = { ssh_logins: false, watched_files: false, listening_ports: false, cloud_assist: false, agent_self_check: true };
+    const login = (at: number) => ({ at, ip: "203.0.113.9", user: "root", method: "publickey" });
+    const changed = (at: number) => report({
+      listening_ports: ["0.0.0.0:22", "0.0.0.0:443", "0.0.0.0:4444"], logins: [login(at)],
+      login_history: [{ ip: "203.0.113.9", user: "root", count: 4, first_at: DAY_AGO, last_at: at }],
+      cloud_assist: { installed: true, task_ids: ["t-hzold0001", "t-hznew0002"], script_line_count: 2 },
+      watched_files: { scanned_at: NOW, files: [{ ...authKeys, size_bytes: 900 }, envFile, sshKey] }
+    });
+    /** Sends the same report one minute apart with the given switches, starting at `start`. */
+    const run = (state: SecurityState, next: SecurityReport, checks: SecurityChecks, start: number, times = CONFIRM_REPORTS) => {
+      const results: SecurityEvaluation[] = [];
+      for (let index = 0; index < times; index += 1) {
+        results.push(evaluateSecurityReport(results.at(-1)?.state ?? state, next, SCRIPT_BODY, noIps, start + index * 60_000, "0".repeat(64), new Set(), [], checks));
+      }
+      return { last: results.at(-1)!, events: results.flatMap((result) => result.events), ips: results.flatMap((result) => result.loginIpUpdates) };
+    };
+
+    it("keeps none of their data and raises nothing, but still runs the checks that are on", () => {
+      const { last, events, ips } = run(baseline(), changed(NOW - 1000), SHARED_OFF, NOW);
+      expect(events).toEqual([]);
+      expect(ips).toEqual([]);
+      expect(last.report).toEqual({ ...changed(NOW - 1000), logins: [], login_history: null, listening_ports: [],
+        cloud_assist: { installed: false, task_ids: [], script_line_count: 0 }, watched_files: { scanned_at: null, files: [] } });
+      expect(last.state).toMatchObject({ listening_ports: null, known_ports: null, pending_ports: {}, watched_files: null, missing_files: {},
+        cloud_assist_seen: [], cloud_assist_lines: null, integrity_status: "verified" });
+      expect(last.wantLoginHistory).toBe(false);
+      expect(awaitingChecks(last.state)).toEqual(["cloud_assist", "listening_ports", "watched_files"]);
+      // One check off leaves the others working.
+      const portsOff = run(baseline(), changed(NOW - 1000), { ...DEFAULT_SECURITY_CHECKS, listening_ports: false }, NOW);
+      expect(portsOff.events.map((event) => event.type).sort()).toEqual(["cloud_assist_task", "file_changed"]);
+      expect(portsOff.last.report.watched_files.files).toHaveLength(3);
+    });
+
+    it("stay quiet about changes made while off once turned back on, then alert on the next change", () => {
+      const off = run({ ...baseline(), login_history_at: NOW - 60_000 }, changed(NOW - 1000), SHARED_OFF, NOW);
+      const on = NOW + 10 * 60_000;
+      const back = run(off.last.state, { ...changed(NOW - 1000), login_history: null }, DEFAULT_SECURITY_CHECKS, on);
+      expect(back.events).toEqual([]);
+      expect(back.ips).toEqual([]);
+      expect(awaitingChecks(back.last.state)).toEqual([]);
+      const later = on + 10 * 60_000;
+      const next = run(back.last.state, report({
+        listening_ports: ["0.0.0.0:22", "0.0.0.0:443", "0.0.0.0:4444", "0.0.0.0:5555"], logins: [login(later - 1000)],
+        cloud_assist: { installed: true, task_ids: ["t-hzold0001", "t-hznew0002", "t-hznew0003"], script_line_count: 3 },
+        watched_files: { scanned_at: NOW, files: [{ ...authKeys, size_bytes: 1300 }, envFile, sshKey] }
+      }), DEFAULT_SECURITY_CHECKS, later);
+      expect(next.events.map((event) => event.type).sort()).toEqual(["cloud_assist_task", "file_changed", "listening_ports_changed", "unknown_login"]);
+    });
+
+    it("writes the report without their data to the database and adds no login IP", async () => {
+      const writes: { sql: string; values: unknown[] }[] = [];
+      const execute = async (sql: string, values: unknown[]) => {
+        if (/^\s*SELECT script_body/.test(sql)) return [[{ script_body: SCRIPT_BODY, security_state_json: JSON.stringify(baseline()), security_checks_json: JSON.stringify(SHARED_OFF) }]];
+        if (/^\s*SELECT/.test(sql)) return [[]];
+        writes.push({ sql, values });
+        return [{ affectedRows: 1 }];
+      };
+      const agent = { agentInternalId: "7", projectInternalId: "3" } as unknown as AgentIdentity;
+      await processSecurityReport({ execute } as unknown as PoolConnection, agent, changed(NOW - 1000), NOW);
+      expect(writes).toHaveLength(1);
+      expect(writes[0]!.sql).toContain("UPDATE agents SET last_security_json");
+      expect(JSON.parse(String(writes[0]!.values[0]))).toMatchObject({ logins: [], listening_ports: [], watched_files: { files: [] }, cloud_assist: { task_ids: [] } });
+      expect(JSON.parse(String(writes[0]!.values[2]))).toMatchObject({ watched_files: null, known_ports: null, cloud_assist_seen: [] });
+    });
+
+    it("self-check keeps its record while off, so a script changed meanwhile is not trusted afterwards", () => {
+      const tampered = report({ integrity: { script_sha256: sha256("tampered"), challenge_response: null } });
+      const off = run(baseline(), tampered, { ...DEFAULT_SECURITY_CHECKS, agent_self_check: false }, NOW);
+      expect(off.events).toEqual([]);
+      expect(off.last.state.integrity_status).toBe("modified");
+      expect(run(off.last.state, tampered, DEFAULT_SECURITY_CHECKS, NOW + 600_000).last.state.integrity_status).toBe("modified");
+    });
   });
 
   it("self-check trusts the script first installed, alerts when it changes later, and stays quiet once that is acknowledged", () => {

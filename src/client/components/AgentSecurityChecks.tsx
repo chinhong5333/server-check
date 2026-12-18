@@ -12,7 +12,7 @@ export const SECURITY_CHECK_OPTIONS: readonly [key: SecurityCheckKey, label: str
   ["agent_self_check", "Agent Self-Check", "Alerts when the installed script is changed."]
 ];
 
-/** On/off switches for the security checks. Off only stops alerts: the agent keeps reporting and the data is still saved. */
+/** On/off switches for the security checks. Off stops alerts and saving; the agent keeps reporting, so no new script is needed. */
 export function AgentSecurityChecks({ value, onChange, disabled = false, help }: {
   value: SecurityChecks; onChange: (value: SecurityChecks) => void; disabled?: boolean; help?: string;
 }) {

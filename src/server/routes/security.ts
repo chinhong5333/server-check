@@ -16,7 +16,7 @@ import { requireCsrf } from "../middleware/csrf.js";
 import { cancelIncidentAlerts, lockAgentAlerts } from "../services/alert-queue.js";
 import { getGithubRunnerCheck } from "../services/deploy-login.js";
 import { ipCountryCodes, isPublicIp } from "../services/ip-location.js";
-import { acceptCurrentScript, normalizeIp, readSecurityState } from "../services/security.js";
+import { acceptCurrentScript, awaitingChecks, normalizeIp, readSecurityState } from "../services/security.js";
 
 const emptyQuerySchema = z.object({}).strict();
 const json = (value: unknown): unknown => {
@@ -152,7 +152,8 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
       })),
       login_history_learned_at: state.login_history_at,
       login_ips: await listLoginIps(config, agent.project_id, request.auth!.userInternalId),
-      checks: readSecurityChecks(agent.security_checks_json)
+      checks: readSecurityChecks(agent.security_checks_json),
+      awaiting_checks: awaitingChecks(state)
     };
     response.json(body);
   }));

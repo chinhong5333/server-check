@@ -25,7 +25,8 @@ const security: AgentSecurityResponse = {
   login_history_learned_at: now,
   login_ips: [{ id: "ip1", ip_address: "198.51.100.7", country_code: "MY", known_source: null, status: "new", source: "login", label: "", login_count: 1, last_user: "root",
     last_server_name: null, first_seen_at: now, last_seen_at: now, reviewed_at: null }],
-  checks: { ssh_logins: true, watched_files: true, listening_ports: true, cloud_assist: true, agent_self_check: true }
+  checks: { ssh_logins: true, watched_files: true, listening_ports: true, cloud_assist: true, agent_self_check: true },
+  awaiting_checks: []
 };
 
 function renderList() {
@@ -48,7 +49,7 @@ describe("Security Checks C2 layout", () => {
     const access = screen.getByRole("region", { name: "Access" });
     expect(within(access).queryByText("Who logged in over SSH?")).not.toBeInTheDocument();
     expect(within(access).getByRole("button", { name: "Acknowledge 198.51.100.7" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Acknowledge Alert: Login From New IP" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Acknowledge Login From New IP" })).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("1 Security Alert Needs Review");
   });
 
@@ -60,19 +61,40 @@ describe("Security Checks C2 layout", () => {
     expect(files.querySelector(".agent-security__check-head .status")).toBeNull();
   });
 
-  it("marks a check that is off as Not Monitored, keeps its data, and offers Turn On", async () => {
+  it("marks a check that is off as Not Monitored, shows no data for it, and offers Turn On", async () => {
     apiFetch.mockResolvedValue({ ...security, checks: { ...security.checks, listening_ports: false } });
     const onTurnOn = vi.fn();
     render(<ToastProvider><AgentSecurity agentId={agentId} canManage onTurnOn={onTurnOn} /></ToastProvider>);
     const ports = await screen.findByRole("region", { name: "Open Ports" });
     expect(ports).toHaveClass("agent-security__check--off");
     expect(within(ports).getByText("Not Monitored")).toBeInTheDocument();
-    expect(within(ports).getByText("Listening Ports")).toBeInTheDocument();
-    expect(within(ports).getByRole("button", { name: "View Ports" })).toBeInTheDocument();
-    expect(within(ports).getByText("Recorded, No Alerts")).toBeInTheDocument();
+    expect(within(ports).getByText("Not Saved")).toBeInTheDocument();
+    expect(within(ports).queryByRole("button", { name: "View Ports" })).not.toBeInTheDocument();
+    expect(within(ports).getByText("No Alerts While Off")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Watched Files" })).not.toHaveClass("agent-security__check--off");
     fireEvent.click(within(ports).getByRole("button", { name: "Turn On" }));
     expect(onTurnOn).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the Self-Check result while it is off, and explains the SSH Logins panel", async () => {
+    apiFetch.mockResolvedValue({ ...security, login_history_learned_at: null, checks: { ...security.checks, agent_self_check: false, ssh_logins: false } });
+    render(<ToastProvider><AgentSecurity agentId={agentId} canManage /></ToastProvider>);
+    const selfCheck = await screen.findByRole("region", { name: "Agent Self-Check" });
+    expect(within(selfCheck).getByText("Unchanged")).toBeInTheDocument();
+    expect(within(selfCheck).getByText("Recorded, No Alerts")).toBeInTheDocument();
+    const access = screen.getByRole("region", { name: "Access" });
+    expect(within(access).getByText("Logins from this agent are not saved. No alerts or Telegram messages.")).toBeInTheDocument();
+    expect(within(access).queryByText(/^Learning the IPs/)).not.toBeInTheDocument();
+  });
+
+  it("waits for the first report of a check that was just turned on instead of showing an empty result", async () => {
+    apiFetch.mockResolvedValue({ ...security, report: { ...security.report!, listening_ports: [] }, awaiting_checks: ["cloud_assist", "listening_ports"] });
+    render(<ToastProvider><AgentSecurity agentId={agentId} canManage /></ToastProvider>);
+    const ports = await screen.findByRole("region", { name: "Open Ports" });
+    expect(within(ports).getAllByText("Awaiting Data")).toHaveLength(2);
+    expect(within(ports).queryByText("No Changes")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Cloud Assistant" })).queryByText("Not Installed")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Watched Files" })).getByText("Unchanged")).toBeInTheDocument();
   });
 
   it("gives every check one short line and keeps the long text in its dialogs", async () => {
@@ -87,7 +109,8 @@ describe("Security Checks C2 layout", () => {
     fireEvent.click(within(selfCheck).getByRole("button", { name: "Show Self-Check Guide" }));
     expect(screen.getByRole("dialog", { name: "Self-Check Guide" })).toHaveTextContent(/has not changed since it was first seen/);
     fireEvent.click(screen.getByRole("button", { name: "View Files" }));
-    expect(screen.getByRole("dialog", { name: "Watched Files" })).toHaveTextContent(/Searched /);
+    const searched = within(screen.getByRole("dialog", { name: "Watched Files" })).getByTitle(/^Last Check .+ · Last Search For New Secret Files /);
+    expect(searched.querySelector("[aria-hidden] strong")?.parentElement).toHaveTextContent(/^.+ · \w{3} \d{1,2}, \d{1,2}:\d{2}\s[AP]M$/);
   });
 });
 
@@ -128,6 +151,7 @@ describe("Listening Ports", () => {
     fireEvent.click(await screen.findByRole("button", { name: "View Ports" }));
     const dialog = screen.getByRole("dialog", { name: "Listening Ports" });
     expect(within(dialog).getByText("Total 4 Ports")).toBeInTheDocument();
+    expect(within(dialog).getByTitle(/^Last Check [^·]+$/)).toBeInTheDocument();
     const rows = within(dialog).getAllByRole("row").slice(1);
     expect(rows.map((row) => within(row).getAllByRole("cell")[0]!.textContent)).toEqual(["21FTP", "22", "443", "3306"]);
     expect(rows[0]).toHaveClass("is-changed");
@@ -152,6 +176,29 @@ describe("SSH login IP list", () => {
     expect(within(access).getByRole("button", { name: "Mark 192.0.2.10 Unsafe" })).toBeInTheDocument();
     expect(within(access).getByText("Unknown", { selector: ".agent-security__ip-status" })).toHaveClass("status--warning");
     expect(within(access).getByText("No Known Source").parentElement).toHaveTextContent("-");
+  });
+
+  it("filters both lists from the header search, highlights the match and clears again", () => {
+    const base = { ...security.login_ips[0]!, known_source: null, label: "" };
+    const entries = [...Array.from({ length: 6 }, (_, index) => ({ ...base, id: `a${index}`, ip_address: `192.0.2.${index + 1}` })),
+      { ...base, id: "b", ip_address: "198.51.100.48" }, { ...base, id: "c", ip_address: "198.51.100.9", status: "safe" as const, reviewed_at: now },
+      { ...base, id: "d", ip_address: "203.0.113.24", label: "Office VPN", status: "safe" as const, reviewed_at: now }];
+    const { container } = render(<ToastProvider><LoginIpList agentId={agentId} loginIps={entries} learnedAt={now} canManage onChanged={() => undefined}
+      status={{ label: "Needs Review", tone: "warning", Icon: () => null }} lastLogin={null} /></ToastProvider>);
+    const listed = () => [...container.querySelectorAll(".agent-security__ip-list code")].map((code) => code.textContent);
+    const search = within(screen.getByRole("search")).getByRole("searchbox", { name: "Search IP Or Country" });
+    fireEvent.change(search, { target: { value: " 198.51 " } });
+    expect(listed()).toEqual(["198.51.100.9", "198.51.100.48"]);
+    expect(container.querySelector(".agent-security__ip-list mark")).toHaveTextContent(/^198\.51$/);
+    expect(screen.getByRole("heading", { name: "Acknowledged IPs 1 Of 2" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Detected IPs 1 Of 7" })).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "office" } });
+    expect(listed()).toEqual(["203.0.113.24"]);
+    expect(screen.getByText("No IPs Match office")).toBeInTheDocument();
+    expect(screen.getByText("7 IPs are hidden by the search.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear Search" }));
+    expect(search).toHaveValue("");
+    expect(listed()).toHaveLength(9);
   });
 
   it("shows a dash when the country is not known, with the full words on hover", () => {

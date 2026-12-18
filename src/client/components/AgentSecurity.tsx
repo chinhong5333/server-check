@@ -21,11 +21,11 @@ const idle = (label: string): View => ({ label, tone: "new", Icon: CircleDashed 
 /** A check turned off for this agent: a grey pill, so it never reads like a passing check. */
 const off = (): View => ({ label: t("Not Monitored"), tone: "off", Icon: CircleDashed });
 
-/** Bottom bar of a check that is off: what still happens, and the way back on. */
+/** Bar of the SSH Logins panel while its check is off: what no longer happens, and the way back on. */
 export function OffBar({ onTurnOn }: { onTurnOn?: () => void }) {
   return <div className="agent-security__off-bar" role="note">
     <CircleDashed aria-hidden="true" />
-    <p>{t("Data is still recorded. No alerts or Telegram messages.")}</p>
+    <p>{t("Logins from this agent are not saved. No alerts or Telegram messages.")}</p>
     {onTurnOn ? <button type="button" className="button button--secondary agent-security__turn-on-button" onClick={onTurnOn}><Power aria-hidden="true" />{t("Turn On")}</button> : null}
   </div>;
 }
@@ -128,7 +128,7 @@ function SecurityHint({ id, buttonLabel, title, description, columns, noteTitle,
 }
 
 const WatchedFilesHelp = ({ off }: { off?: HintOff | null }) => <SecurityHint id="watched-files-hint" buttonLabel={t("Show Watched Items")} title={t("Watched For Changes")}
-  description={t("Checked every minute by size, times, owner and permissions. File contents are never read. Edits raise an alert; system upgrades and tools that save the same file again do not.")}
+  description={t("Checked every minute by size, times, owner and permissions. File contents are never read. Edits raise an alert; system upgrades and tools that save the same file again do not. New secret files are searched for about once an hour.")}
   columns={watchedGroups()} off={off} noteTitle={t("Not Watched")}
   note={<>{t("App code, .env, ecosystem.config and pm2 dump files, which deploys rewrite. Add your own paths, one per line, to")} <code>/etc/server-check/extra-watch-paths</code>.{" "}
     {t("The agent only sees files its user can open, so run it as root to cover /root and other users' folders.")}</>} />;
@@ -172,11 +172,11 @@ const SshLoginsHelp = ({ off }: { off?: HintOff | null }) => <SecurityHint id="s
 
 /** What each card's help says while its check is off. */
 const OFF_TEXT: Record<SecurityCheckKey, () => string> = {
-  cloud_assist: () => t("Commands are still read and saved every minute. A new command raises no alert."),
-  watched_files: () => t("Files are still checked and saved every minute. A change raises no alert."),
-  listening_ports: () => t("Ports are still read and saved every minute. A new port raises no alert."),
+  cloud_assist: () => t("Commands are not saved. A new command raises no alert."),
+  watched_files: () => t("File details are not saved. A change raises no alert."),
+  listening_ports: () => t("Open ports are not saved. A new port raises no alert."),
   agent_self_check: () => t("The script is still checked every minute. A changed script raises no alert."),
-  ssh_logins: () => t("Logins are still read and new IPs still listed. A login from an unknown or unsafe IP raises no alert.")
+  ssh_logins: () => t("Logins from this agent are not saved and raise no alert. Other agents in this project can still add IPs.")
 };
 
 /** One check card: a big number with its label, one short detail line and an optional action. Longer text belongs in the card's help dialog. */
@@ -241,7 +241,8 @@ function securityCards(data: AgentSecurityResponse): Card[] {
       key: "files", check: "watched_files", title: t("Watched Files"), Icon: FileKey,
       view: open.has("file_changed") ? bad(t("Changed")) : files.files.length === 0 ? idle(t("None Found")) : ok(t("Unchanged")),
       metric: { value: String(files.files.length), label: t("Files Watched") },
-      action: files.files.length ? <WatchedFilesButton files={files.files} changes={openFileChanges(data.open_events)} scannedAt={files.scanned_at} /> : undefined,
+      action: files.files.length ? <WatchedFilesButton files={files.files} changes={openFileChanges(data.open_events)}
+        checkedAt={report.received_at} scannedAt={files.scanned_at} /> : undefined,
       detail: secretCount ? t("{0} System · {1} Secret", systemCount, secretCount) : t("{0} System · No Secret Files Found", systemCount)
     },
     {
@@ -250,20 +251,26 @@ function securityCards(data: AgentSecurityResponse): Card[] {
         : ftpOpen ? warn(t("FTP Open")) : ok(t("No Changes")),
       metric: { value: String(report.listening_ports.length), label: t("Listening Ports") },
       detail: <>{t("FTP Port 21")} <span className={ftpOpen ? "agent-security__detail-bad" : undefined}>{ftpOpen ? t("Open") : t("Closed")}</span></>,
-      action: report.listening_ports.length ? <ListeningPortsButton listeners={report.listening_ports} /> : undefined
+      action: report.listening_ports.length ? <ListeningPortsButton listeners={report.listening_ports} checkedAt={report.received_at} /> : undefined
     },
     integrity
   ];
 }
 
-/** The four machine checks beside Access (SSH logins). A check that is off keeps its data but says it raises no alerts. */
+/**
+ * The four machine checks beside Access (SSH logins). A check that is off shows no data, because the server saves none;
+ * only Agent Self-Check keeps its result. A check just turned on waits for its first report.
+ */
 function SecurityGroups({ agentId, data, canManage, onChanged, onTurnOn }: {
   agentId: string; data: AgentSecurityResponse; canManage: boolean; onChanged: () => void; onTurnOn?: () => void;
 }) {
   const checks = data.checks ?? DEFAULT_SECURITY_CHECKS;
   const offNote = (check: SecurityCheckKey): HintOff | null => checks[check] ? null : { text: OFF_TEXT[check](), onTurnOn };
-  const cards = securityCards(data).map((card): Card => checks[card.check] ? card : {
-    ...card, view: off(), metric: { ...card.metric, muted: true }, detail: t("Recorded, No Alerts")
+  const cards = securityCards(data).map((card): Card => {
+    if (checks[card.check]) return data.awaiting_checks.includes(card.check)
+      ? { ...card, view: idle(t("Awaiting Data")), metric: { value: "—", label: t("Awaiting Data"), muted: true }, detail: undefined, action: undefined } : card;
+    if (card.check === "agent_self_check") return { ...card, view: off(), metric: { ...card.metric, muted: true }, detail: t("Recorded, No Alerts") };
+    return { ...card, view: off(), metric: { value: "—", label: t("Not Saved"), muted: true }, detail: t("No Alerts While Off"), action: undefined };
   });
   const login = checks.ssh_logins ? loginView(data) : off();
   return <div className="agent-health-checks__panels">

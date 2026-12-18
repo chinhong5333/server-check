@@ -3,8 +3,8 @@ import { isIP } from "node:net";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { randomUUID } from "node:crypto";
 import {
-  isQuietLoginIpStatus, isUnreviewedLoginIp, SECURITY_EVENT_CHECK, type IntegrityStatus, type LoginIpStatus,
-  type SecurityChecks, type SecurityEventType, type SecurityReport
+  DEFAULT_SECURITY_CHECKS, isQuietLoginIpStatus, isUnreviewedLoginIp, SECURITY_EVENT_CHECK, type IntegrityStatus, type LoginIpStatus,
+  type SecurityCheckKey, type SecurityChecks, type SecurityEventType, type SecurityReport
 } from "../../shared/security.js";
 import { readSecurityChecks } from "./check-configuration.js";
 import { sha256 } from "../security/crypto.js";
@@ -146,6 +146,15 @@ export function readSecurityState(value: unknown): SecurityState {
   return { ...structuredClone(EMPTY_STATE), ...(parsed as Partial<SecurityState>) };
 }
 
+/** Checks that have not learned their baseline yet; the page shows Awaiting Data for them instead of an empty result. */
+export function awaitingChecks(state: SecurityState): SecurityCheckKey[] {
+  const awaiting: SecurityCheckKey[] = [];
+  if (state.cloud_assist_lines === null) awaiting.push("cloud_assist");
+  if (state.listening_ports === null) awaiting.push("listening_ports");
+  if (state.watched_files === null) awaiting.push("watched_files");
+  return awaiting;
+}
+
 function safeJson(value: string): unknown {
   try { return JSON.parse(value); } catch { return null; }
 }
@@ -205,11 +214,44 @@ export interface LoginIpUpdate {
 
 export interface SecurityEvaluation {
   state: SecurityState;
+  /** The report to store: the one received, without the data of checks that are off. */
+  report: SecurityReport;
   challenge: string;
   events: { type: SecurityEventType; probableCause: string; details: Record<string, unknown> }[];
   loginIpUpdates: LoginIpUpdate[];
-  /** True until the agent has sent its existing SSH log history once. */
+  /** True until the agent has sent its existing SSH log history once; never while SSH Logins is off. */
   wantLoginHistory: boolean;
+}
+
+/**
+ * Empties the sections of checks that are off, so their data is neither analysed nor stored.
+ * Agent Self-Check is always kept: it is only a hash, and without it a script changed while the check was off would be trusted.
+ */
+function dropOffChecks(report: SecurityReport, checks: SecurityChecks): SecurityReport {
+  return {
+    ...report,
+    ...(checks.cloud_assist ? {} : { cloud_assist: { installed: false, task_ids: [], script_line_count: 0 } }),
+    ...(checks.ssh_logins ? {} : { logins: [], login_history: null }),
+    ...(checks.listening_ports ? {} : { listening_ports: [] }),
+    ...(checks.watched_files ? {} : { watched_files: { scanned_at: null, files: [] } })
+  };
+}
+
+/**
+ * Forgets what checks that are off remembered, so a check turned back on learns a new baseline from its first report instead
+ * of alerting on everything that changed in between. For SSH logins only the time moves on: logins made while off stay unread.
+ */
+function forgetOffChecks(state: SecurityState, checks: SecurityChecks, now: number): void {
+  if (!checks.cloud_assist) {
+    state.pre_monitoring_task_count = 0; state.cloud_assist_seen = []; state.cloud_assist_lines = null;
+  }
+  if (!checks.ssh_logins) state.last_login_at = Math.max(state.last_login_at ?? 0, now);
+  if (!checks.listening_ports) {
+    state.listening_ports = null; state.known_ports = null; state.pending_ports = {};
+  }
+  if (!checks.watched_files) {
+    state.watched_files = null; state.missing_files = {};
+  }
 }
 
 /**
@@ -311,10 +353,13 @@ function checkPorts(state: SecurityState, addresses: string[]): string[] {
  * @param loginIps The project's known login IPs (normalized) and their status.
  * @param alertedIps Undecided IPs the open login alert already told the team about; more logins from them stay quiet.
  * @param deployLogins This application's own recent deploys; the one login that started each is neither listed nor alerted.
+ * @param checks The agent's switches; a check that is off raises nothing and none of its data is kept.
  */
-export function evaluateSecurityReport(previous: SecurityState, report: SecurityReport, scriptBody: string | null,
+export function evaluateSecurityReport(previous: SecurityState, received: SecurityReport, scriptBody: string | null,
   loginIps: ReadonlyMap<string, LoginIpStatus>, now: number, newChallenge = randomBytes(32).toString("hex"),
-  alertedIps: ReadonlySet<string> = new Set(), deployLogins: readonly DeployLogin[] = []): SecurityEvaluation {
+  alertedIps: ReadonlySet<string> = new Set(), deployLogins: readonly DeployLogin[] = [],
+  checks: SecurityChecks = DEFAULT_SECURITY_CHECKS): SecurityEvaluation {
+  const report = dropOffChecks(received, checks);
   const state: SecurityState = structuredClone(previous);
   const events: SecurityEvaluation["events"] = [];
   const firstReport = state.baseline_at === null;
@@ -334,7 +379,8 @@ export function evaluateSecurityReport(previous: SecurityState, report: Security
   // one that a log rotation moved into view.
   const taskIds = report.cloud_assist.task_ids.length, idsFull = taskIds >= TASK_ID_CAP;
   const newCommand = newTaskIds.length > 0 ? !idsFull || lineGrowth > 0 : lineGrowth > 0 && (taskIds === 0 || idsFull);
-  if (firstReport) {
+  // No stored line count: the first report, or the first one after the check was turned back on.
+  if (state.cloud_assist_lines === null) {
     state.pre_monitoring_task_count = Math.max(taskIds, report.cloud_assist.script_line_count);
   } else if (newCommand) {
     events.push({ type: "cloud_assist_task", probableCause: "A Cloud Assistant command ran on this server as root",
@@ -399,12 +445,11 @@ export function evaluateSecurityReport(previous: SecurityState, report: Security
       details: { changes: changes.slice(0, 20), change_count: changes.length } });
   }
 
-  return { state, challenge: state.challenges[0] ?? newChallenge, events, loginIpUpdates, wantLoginHistory: state.login_history_at === null };
-}
-
-/** Drops events whose check is turned off for this agent. The state and login IPs are still kept, so data stays current. */
-export function alertingEvents(events: SecurityEvaluation["events"], checks: SecurityChecks): SecurityEvaluation["events"] {
-  return events.filter((event) => checks[SECURITY_EVENT_CHECK[event.type]]);
+  forgetOffChecks(state, checks, now);
+  return {
+    state, report, challenge: state.challenges[0] ?? newChallenge, events: events.filter((event) => checks[SECURITY_EVENT_CHECK[event.type]]),
+    loginIpUpdates, wantLoginHistory: checks.ssh_logins && state.login_history_at === null
+  };
 }
 
 /**
@@ -475,13 +520,14 @@ export async function processSecurityReport(connection: PoolConnection, agent: A
   const alertedIps = new Set(report.logins.length ? (await listAlertedLoginIps(connection, agent.agentInternalId)).filter((ip) => !decidedIps.has(ip)) : []);
   // An IP an admin decided on keeps that decision: one marked unsafe alerts even if a deploy came from it.
   const deployLogins = report.logins.length ? (await listDeployLogins(connection, now)).filter((deploy) => !decidedIps.has(deploy.ip)) : [];
-  const evaluation = evaluateSecurityReport(readSecurityState(stateValue), report, scriptBody, loginIps, now, undefined, alertedIps, deployLogins);
+  const evaluation = evaluateSecurityReport(readSecurityState(stateValue), report, scriptBody, loginIps, now, undefined, alertedIps, deployLogins,
+    readSecurityChecks(agentRows[0]?.security_checks_json ?? null));
   for (const update of evaluation.loginIpUpdates) await upsertLoginIp(connection, agent, update, now);
-  for (const event of alertingEvents(evaluation.events, readSecurityChecks(agentRows[0]?.security_checks_json ?? null))) {
+  for (const event of evaluation.events) {
     await recordSecurityEvent(connection, agent, event.type, event.probableCause, event.details, now);
   }
   await connection.execute(
     "UPDATE agents SET last_security_json = ?, last_security_at = ?, security_state_json = ?, updated_at = ? WHERE id = ?",
-    [JSON.stringify(report), now, JSON.stringify(evaluation.state), now, agent.agentInternalId]);
+    [JSON.stringify(evaluation.report), now, JSON.stringify(evaluation.state), now, agent.agentInternalId]);
   return { challenge: evaluation.challenge, wantLoginHistory: evaluation.wantLoginHistory };
 }

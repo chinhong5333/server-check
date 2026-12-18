@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import type { AgentSecurityResponse } from "../../shared/security";
 import { formatBytes, formatDateTime } from "../lib/format";
 import { t } from "../i18n";
+import { LastCheckBadge } from "./LastCheckBadge";
 import { ModalDialog } from "./ModalDialog";
 
 type WatchedFile = NonNullable<AgentSecurityResponse["report"]>["watched_files"]["files"][number];
@@ -59,9 +60,10 @@ function groupRows(rows: Row[]): RowGroup[] {
  * Button beside the Watched Files count; opens every watched file in a dialog. Files changed since the open alert come
  * first under their own red heading, with what changed named on the file and the changed cells highlighted; a removed
  * file keeps its row there. Every other file sits under its folder, so a long folder path shows once.
- * @param scannedAt When the agent last searched for files to watch; null until it has.
+ * @param checkedAt When the report with these files arrived; the agent checks every listed file each minute.
+ * @param scannedAt When the agent last searched the disk for new secret files, about once an hour; null until it has.
  */
-export function WatchedFilesButton({ files, changes, scannedAt }: { files: WatchedFile[]; changes: FileChanges; scannedAt: number | null }) {
+export function WatchedFilesButton({ files, changes, checkedAt, scannedAt }: { files: WatchedFile[]; changes: FileChanges; checkedAt: number; scannedAt: number | null }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
@@ -98,6 +100,7 @@ export function WatchedFilesButton({ files, changes, scannedAt }: { files: Watch
             className={value === "changed" ? "watched-files__filter--changed" : undefined} onClick={() => setFilter(value)}>
             {label}<span className="numeric">{count(value)}</span></button>)}
         </div>
+        <LastCheckBadge at={checkedAt} detail={scannedAt === null ? undefined : t("Last Search For New Secret Files {0}", formatDateTime(scannedAt))} />
         <label className="watched-files__search">
           <Search aria-hidden="true" />
           <span className="visually-hidden">{t("Find A File Or Folder")}</span>
@@ -134,7 +137,6 @@ export function WatchedFilesButton({ files, changes, scannedAt }: { files: Watch
           </tbody>)}
         </table>}
       </div>
-      {scannedAt !== null ? <p className="field__help watched-files__searched">{t("Searched {0}", formatDateTime(scannedAt))}</p> : null}
     </ModalDialog>
   </>;
 }

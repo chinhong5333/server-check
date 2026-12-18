@@ -233,7 +233,7 @@ export function AgentForm({
               </CheckGroup>
               <CheckGroup id="agent-security-checks-group" title={t("Security Checks")} Icon={LockKeyhole}>
                 <AgentSecurityChecks value={selectedSecurity} onChange={setSelectedSecurity}
-                  help={t("The agent always sends this data and Server Check keeps saving it. An unchecked check raises no alerts. No new script needed.")} />
+                  help={t("Unchecking a check stops its alerts and clears its saved data. Agent Self-Check keeps its result, and listed login IPs stay. No new script needed.")} />
               </CheckGroup>
             </div> : null}
             <div {...panelProps("resources")}>

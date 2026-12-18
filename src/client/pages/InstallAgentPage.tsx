@@ -617,7 +617,7 @@ export function InstallAgentPage() {
               </CheckGroup>
               <CheckGroup id="registration-security-checks" title={t("Security Checks")} Icon={LockKeyhole}>
                 <AgentSecurityChecks value={registrationSecurity} onChange={setRegistrationSecurity} disabled={submitting}
-                  help={t("All on by default. The agent always sends this data; an unchecked check only stops its alerts.")} />
+                  help={t("All on by default. An unchecked check raises no alerts and its data is not saved. Agent Self-Check keeps its result.")} />
               </CheckGroup>
               </div>
               <div className="agent-settings-actions agent-wizard-actions field--wide">
