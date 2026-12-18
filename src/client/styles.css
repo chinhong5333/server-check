@@ -5189,7 +5189,7 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
    details sit under the IP. When space is short the Source column narrows first and its text ends in an ellipsis. */
 .agent-security__ip-columns,
 .agent-security__ip-list > li {
-  min-width: 0; display: grid; grid-template-columns: 5.75rem minmax(15rem, 1fr) minmax(4.5rem, 10.5rem) 5.5rem; align-items: center; gap: var(--space-xs);
+  min-width: 0; display: grid; grid-template-columns: 5.75rem minmax(15rem, 1fr) minmax(4rem, 10.5rem) var(--ip-action-width, 8rem); align-items: center; gap: var(--space-xs);
 }
 .agent-security__ip-list > li { min-height: 2.25rem; padding-block: 0.375rem; }
 .agent-security__ip-columns { padding-block-end: var(--space-2xs); border-block-end: var(--rule-thin) solid var(--color-rule); }
@@ -5220,6 +5220,28 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .agent-security__ip-source svg { flex: none; width: 0.875rem; height: 0.875rem; }
 .agent-security__ip-source--sign-in { color: var(--color-success); }
 .agent-security__ip-source--unknown { color: var(--color-muted); font-weight: 400; }
+/* Source: the typed label, then the match Server Check found, spaced like the two lines of the IP column beside it. On phone
+ * cards the whole cell edits the source. */
+.agent-security__ip-source-cell { min-width: 0; display: flex; align-items: center; gap: var(--space-xs); text-align: start; }
+button.agent-security__ip-source-cell {
+  justify-content: space-between; min-height: 2.25rem; margin-inline: calc(var(--space-xs) * -1); padding: var(--space-3xs) var(--space-xs); border: var(--rule-thin) solid transparent; border-radius: var(--radius-sm);
+  background: transparent; color: inherit; font: inherit; cursor: pointer; transition: background-color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out);
+}
+.agent-security__ip-source--typed { color: var(--color-ink); }
+.agent-security__ip-source-lines { min-width: 0; display: grid; justify-items: start; gap: 0.375rem; }
+.agent-security__ip-source-lines > .agent-security__ip-source { max-width: 100%; }
+.agent-security__ip-source--typed + .agent-security__ip-source { font-size: var(--text-xs); font-weight: 500; }
+.agent-security__ip-source--typed + .agent-security__ip-source svg { width: 0.75rem; height: 0.75rem; }
+.agent-security__ip-source-cell > svg { flex: none; width: 0.875rem; height: 0.875rem; color: var(--color-muted); }
+button.agent-security__ip-source-cell:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) {
+  button.agent-security__ip-source-cell:hover { border-color: var(--color-accent); background: var(--color-info-surface); }
+  button.agent-security__ip-source-cell:hover > svg { color: var(--color-accent-text); }
+}
+/* Source dialog: the IPs it is about, then the one field. */
+.agent-security__source-ips { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-xs); margin: 0; }
+.agent-security__source-ips code { padding: 0.125rem var(--space-xs); border: var(--rule-thin) solid var(--color-rule-strong); border-radius: var(--radius-sm); background: var(--color-paper-2); color: var(--color-ink); font-family: var(--font-mono); font-size: var(--text-base); font-weight: 600; overflow-wrap: anywhere; }
+.agent-security__source-lead { margin: 0; color: var(--color-ink-2); font-size: var(--text-sm); }
 .agent-security__ip-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-3xs); }
 .agent-security__ip-action {
   position: relative; display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; padding: 0;
@@ -5238,6 +5260,7 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 /* Remove sits a little apart from the safe/unsafe marks, quiet until hovered, then red because it deletes. */
 .agent-security__ip-action--remove { margin-inline-start: var(--space-2xs); color: var(--color-muted); }
 @media (hover: hover) and (pointer: fine) {
+  .agent-security__ip-action--edit:hover:not(:disabled) { border-color: var(--color-accent); background: var(--color-info-surface); color: var(--color-accent-text); }
   .agent-security__ip-action--remove:hover:not(:disabled) { border-color: var(--color-error-line); background: var(--color-error-surface); color: var(--color-error); }
 }
 .agent-security__ip-add svg { width: 1rem; height: 1rem; }
@@ -5759,7 +5782,7 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 .agent-security__ips-body { overflow: visible; overscroll-behavior: auto; }
 .agent-security__ip-list[data-collapsed] > li:nth-child(n + 6) { display: none; }
 /* Side by side there is room for ten rows; a list that fits needs no Show All. */
-@container login-ips (min-width: 68rem) {
+@container login-ips (min-width: 70rem) {
   .agent-security__ip-list[data-collapsed] > li:nth-child(n + 6) { display: grid; }
   .agent-security__ip-list[data-collapsed] > li:nth-child(n + 11) { display: none; }
   .agent-security__ip-more[data-fits-wide] { display: none; }
@@ -5793,9 +5816,11 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 .agent-security__ip-groups { display: grid; gap: var(--space-md); }
 .agent-security__ip-groups > .agent-security__ip-block--safe { order: 1; }
 .agent-security__ip-group { display: grid; gap: var(--space-xs); align-content: start; min-width: 0; }
-@container login-ips (min-width: 68rem) {
+@container login-ips (min-width: 70rem) {
   .agent-security__ip-groups:has(> .agent-security__ip-group + .agent-security__ip-group) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-lg); }
   .agent-security__ip-groups > .agent-security__ip-block--safe {
+    /* An acknowledged IP has three buttons, not four; the spare width goes to its other columns. */
+    --ip-action-width: 6rem;
     order: 0; padding-block-start: 0; border-block-start: 0; padding-inline-end: var(--space-lg); border-inline-end: var(--rule-thin) solid var(--color-rule);
   }
 }
@@ -5825,7 +5850,7 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 }
 .agent-security__ip-all svg { width: 1rem; height: 1rem; }
 .agent-security__ip-all[data-narrow-hidden] { display: none; }
-@container login-ips (min-width: 68rem) {
+@container login-ips (min-width: 70rem) {
   .agent-security__ip-all[data-narrow-hidden][data-fits-wide] { display: flex; }
 }
 
@@ -5867,8 +5892,7 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
   .agent-security__ip-main > code { grid-area: ip; }
   .agent-security__ip-main > .agent-security__ip-country { grid-area: country; justify-self: start; }
   .agent-security__ip-main > .agent-security__ip-meta { grid-area: meta; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
-  .agent-security__ip-list > li > .agent-security__ip-source { grid-area: source; }
-  .agent-security__ip-list > li > .agent-security__ip-source--unknown { display: none; }
+  .agent-security__ip-list > li > .agent-security__ip-source-cell { grid-area: source; }
   .agent-security__ip-list > li > .agent-security__ip-actions { grid-area: actions; gap: var(--space-xs); }
 }
 /* Smallest phones: the actions move under the text, so a long IP is never cut short. */
@@ -6123,7 +6147,6 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 .agent-security__ip-card-meta { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); }
 .agent-security__ip-card-meta .agent-security__ip-country { margin-inline-end: 0; }
 .agent-security__ip-card-meta .agent-security__ip-meta { white-space: normal; overflow-wrap: anywhere; }
-.agent-security__ip-card > .agent-security__ip-source { justify-self: start; }
 .agent-security__ip-card-actions { display: flex; gap: var(--space-xs); margin-block-start: var(--space-3xs); }
 .agent-security__ip-card-actions > .agent-security__ip-action { width: 2.5rem; height: 2.5rem; flex: none; }
 .agent-security__ip-card-actions > .agent-security__ip-action:not(.agent-security__ip-action--remove) {

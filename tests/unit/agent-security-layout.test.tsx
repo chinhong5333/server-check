@@ -201,6 +201,46 @@ describe("SSH login IP list", () => {
     expect(listed()).toHaveLength(9);
   });
 
+  it("asks for an optional source before acknowledging the IP of a login alert", async () => {
+    apiFetch.mockImplementation((_path: string, init?: RequestInit) => Promise.resolve(init?.method === "POST" ? { login_ip_count: 1, resolved_alert_count: 0 } : security));
+    render(<ToastProvider><AgentSecurity agentId={agentId} canManage /></ToastProvider>);
+    const open = await screen.findByRole("button", { name: "Acknowledge IP 198.51.100.7" });
+    const posts = () => apiFetch.mock.calls.filter(([, init]) => init?.method === "POST").map(([, init]) => JSON.parse(String(init!.body)));
+    fireEvent.click(open);
+    const dialog = () => screen.getByRole("dialog", { name: "Acknowledge IP" });
+    expect(dialog()).toHaveTextContent("198.51.100.7");
+    expect(posts()).toEqual([]);
+    fireEvent.change(within(dialog()).getByLabelText("Source (Optional)"), { target: { value: " Office VPN " } });
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Acknowledge IP" }));
+    await waitFor(() => expect(posts()).toEqual([{ login_ip_decision: "safe", login_ip_label: "Office VPN" }]));
+    fireEvent.click(open);
+    expect(within(dialog()).getByLabelText("Source (Optional)")).toHaveValue("");
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Acknowledge IP" }));
+    await waitFor(() => expect(posts()[1]).toEqual({ login_ip_decision: "safe" }));
+  });
+
+  it("shows the typed source above the match and edits it from the list", async () => {
+    const onChanged = vi.fn();
+    apiFetch.mockResolvedValue({ resolved_alert_count: 0 });
+    const entry = { ...security.login_ips[0]!, label: "Office VPN", known_source: "github" as const };
+    const view = (canManage: boolean) => <ToastProvider><LoginIpList agentId={agentId} loginIps={[entry]} learnedAt={now} canManage={canManage} onChanged={onChanged}
+      status={{ label: "Needs Review", tone: "warning", Icon: () => null }} lastLogin={null} /></ToastProvider>;
+    const { container, rerender } = render(view(true));
+    const edit = screen.getByRole("button", { name: "Edit Source For 198.51.100.7" });
+    expect([...container.querySelectorAll(".agent-security__ip-list .agent-security__ip-source-text")].map((line) => line.textContent)).toEqual(["Office VPN", "GitHub"]);
+    fireEvent.click(edit);
+    const dialog = screen.getByRole("dialog", { name: "Edit Source" });
+    const field = within(dialog).getByLabelText("Source (Optional)");
+    expect(field).toHaveValue("Office VPN");
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(apiFetch).toHaveBeenCalledWith(`/api/v1/agents/${agentId}/login-ips/ip1`, { method: "PATCH", body: JSON.stringify({ label: "" }) });
+    rerender(view(false));
+    expect(screen.queryByRole("button", { name: /Edit Source/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Office VPN")).toBeInTheDocument();
+  });
+
   it("shows a dash when the country is not known, with the full words on hover", () => {
     const { container } = render(<ToastProvider><LoginIpList agentId={agentId} loginIps={[{ ...security.login_ips[0]!, country_code: null }]} learnedAt={now} canManage
       onChanged={() => undefined} status={{ label: "Needs Review", tone: "warning", Icon: () => null }} lastLogin={null} /></ToastProvider>);
@@ -302,7 +342,7 @@ describe("Add IP Manually", () => {
     apiFetch.mockResolvedValue({ id: "new", resolved_alert_count: 0 });
     const dialog = renderList();
     fireEvent.change(within(dialog).getByLabelText("IP Address"), { target: { value: "203.0.113.24" } });
-    fireEvent.change(within(dialog).getByLabelText("Label"), { target: { value: "Office VPN" } });
+    fireEvent.change(within(dialog).getByLabelText("Source (Optional)"), { target: { value: "Office VPN" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add IP" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add IP Manually" })).not.toBeInTheDocument());
     expect(apiFetch).toHaveBeenCalledWith(`/api/v1/agents/${agentId}/login-ips`,

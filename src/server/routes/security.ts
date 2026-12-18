@@ -164,6 +164,7 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
    * Authorization: full admin or a sub-admin with view_projects and edit_agent_settings; CSRF required.
    * @param {"safe"|"unsafe"|null} request.body.login_ip_decision For unknown_login events, marks every IP in the alert safe or unsafe
    *   for all servers in the project; null closes the alert without deciding (the next login from those IPs alerts again).
+   * @param {string} [request.body.login_ip_label] Source saved on every IP in the alert, up to 120 characters; omitted keeps theirs. Needs a decision.
    * @param {import("express").Response} response 200 with login_ip_count (IPs marked) and resolved_alert_count (other open login alerts closed because all their IPs are now safe).
    * @returns {Promise<void>}
    */
@@ -209,14 +210,14 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
             await connection.execute(
               `INSERT INTO project_login_ips (public_id, project_id, ip_address, status, source, label, login_count, reviewed_by, reviewed_at,
                  created_by, created_at, updated_at, is_delete)
-               VALUES (?, ?, ?, ?, 'login', '', 0, ?, ?, ?, ?, ?, 0)
-               ON DUPLICATE KEY UPDATE status = VALUES(status), reviewed_by = VALUES(reviewed_by), reviewed_at = VALUES(reviewed_at),
+               VALUES (?, ?, ?, ?, 'login', ?, 0, ?, ?, ?, ?, ?, 0)
+               ON DUPLICATE KEY UPDATE status = VALUES(status),${body.login_ip_label === undefined ? "" : " label = VALUES(label),"} reviewed_by = VALUES(reviewed_by), reviewed_at = VALUES(reviewed_at),
                  updated_at = VALUES(updated_at), is_delete = 0`,
-              [randomUUID(), agent.project_id, ip, body.login_ip_decision, userId, now, userId, now, now]);
+              [randomUUID(), agent.project_id, ip, body.login_ip_decision, body.login_ip_label ?? "", userId, now, userId, now, now]);
           }
         }
         await writeAudit(connection, userId, agent.project_id, "security.event.acknowledge", "incident", request.params.incident_id,
-          { incident_type: incident.incident_type, agent_id: request.params.agent_id, login_ip_decision: body.login_ip_decision, ips }, now);
+          { incident_type: incident.incident_type, agent_id: request.params.agent_id, login_ip_decision: body.login_ip_decision, login_ip_label: body.login_ip_label, ips }, now);
         return { count: ips.length, projectId: agent.project_id };
       });
       // Other servers in the project may have open alerts for the same IPs.
@@ -230,7 +231,7 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
    * Adds a login IP for every agent in this agent's project. A previously forgotten IP is restored with the new status.
    * Authorization: full admin or a sub-admin with view_projects and edit_agent_settings; CSRF required.
    * @param {string} request.body.ip_address IPv4 or IPv6 address.
-   * @param {string} request.body.label Short note, up to 120 characters; may be empty.
+   * @param {string} request.body.label Source of the IP, up to 120 characters; may be empty.
    * @param {"safe"|"unsafe"} request.body.status safe never alerts; unsafe alerts on every login.
    * @param {import("express").Response} response 201 with { id, resolved_alert_count } (open login alerts closed because all their IPs are now safe); 409 when the IP is already in the list.
    * @returns {Promise<void>}
@@ -269,9 +270,10 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
 
   /**
    * PATCH /api/v1/agents/:agent_id/login-ips/:login_ip_id
-   * Marks one login IP safe or unsafe for every agent in this agent's project.
+   * Marks one login IP safe or unsafe, changes its source, or both, for every agent in this agent's project.
    * Authorization: full admin or a sub-admin with view_projects and edit_agent_settings; CSRF required.
-   * @param {"safe"|"unsafe"} request.body.status The decision.
+   * @param {"safe"|"unsafe"} [request.body.status] The decision; omitted keeps it.
+   * @param {string} [request.body.label] Source of the IP, up to 120 characters; empty clears it, omitted keeps it. Send status, label or both.
    * @param {import("express").Response} response 200 with resolved_alert_count, the open login alerts closed because all their IPs are now safe; 404 when the IP is not in this project's list.
    * @returns {Promise<void>}
    */
@@ -283,11 +285,15 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
       const now = Date.now();
       const userId = request.auth!.userInternalId;
       await withTransaction(config, async (connection) => {
+        // Changing only the source is not a decision, so the review stays as it was.
+        const changes: [string, string | number][] = [
+          ...(body.status === undefined ? [] : [["status", body.status], ["reviewed_by", userId], ["reviewed_at", now]] as [string, string | number][]),
+          ...(body.label === undefined ? [] : [["label", body.label]] as [string, string | number][]), ["updated_at", now]];
         const [result] = await connection.execute<ResultSetHeader>(
-          `UPDATE project_login_ips SET status = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
-           WHERE public_id = ? AND project_id = ? AND is_delete = 0`, [body.status, userId, now, now, request.params.login_ip_id, agent.project_id]);
+          `UPDATE project_login_ips SET ${changes.map(([column]) => `${column} = ?`).join(", ")}
+           WHERE public_id = ? AND project_id = ? AND is_delete = 0`, [...changes.map(([, value]) => value), request.params.login_ip_id, agent.project_id]);
         if (result.affectedRows !== 1) throw new AppError(404, "login_ip_not_found", "This IP address is no longer in the list.");
-        await writeAudit(connection, userId, agent.project_id, "security.login_ip.update", "login_ip", request.params.login_ip_id, { status: body.status }, now);
+        await writeAudit(connection, userId, agent.project_id, "security.login_ip.update", "login_ip", request.params.login_ip_id, { status: body.status, label: body.label }, now);
       });
       const resolved = body.status === "safe" ? await resolveSafeLoginAlerts(config, agent.project_id, userId) : 0;
       response.json({ resolved_alert_count: resolved });

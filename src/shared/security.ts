@@ -118,14 +118,26 @@ export function isQuietLoginIpStatus(status: LoginIpStatus | undefined): boolean
   return status === "learned" || status === "safe";
 }
 
-/** login_ip_decision: for unknown_login alerts, marks every IP in the alert; null acknowledges without deciding. */
-export const acknowledgeIncidentBodySchema = z.object({ login_ip_decision: z.enum(LOGIN_IP_DECISIONS).nullable() }).strict();
+export const LOGIN_IP_LABEL_MAX = 120;
+const loginIpLabelSchema = z.string().trim().max(LOGIN_IP_LABEL_MAX);
+
+/**
+ * login_ip_decision: for unknown_login alerts, marks every IP in the alert; null acknowledges without deciding.
+ * login_ip_label: the source saved on those IPs; omitted keeps what they have. Only valid together with a decision.
+ */
+export const acknowledgeIncidentBodySchema = z.object({
+  login_ip_decision: z.enum(LOGIN_IP_DECISIONS).nullable(),
+  login_ip_label: loginIpLabelSchema.optional()
+}).strict().refine((body) => body.login_ip_label === undefined || body.login_ip_decision !== null,
+  { path: ["login_ip_label"], message: "login_ip_label needs a login_ip_decision." });
 export const createLoginIpBodySchema = z.object({
   ip_address: z.string().trim().regex(/^[0-9A-Fa-f:.]{2,45}$/, "Enter a valid IPv4 or IPv6 address."),
-  label: z.string().trim().max(120),
+  label: loginIpLabelSchema,
   status: z.enum(LOGIN_IP_DECISIONS)
 }).strict();
-export const updateLoginIpBodySchema = z.object({ status: z.enum(LOGIN_IP_DECISIONS) }).strict();
+/** Changes the decision, the label, or both; an omitted field keeps its value. */
+export const updateLoginIpBodySchema = z.object({ status: z.enum(LOGIN_IP_DECISIONS).optional(), label: loginIpLabelSchema.optional() }).strict()
+  .refine((body) => body.status !== undefined || body.label !== undefined, { message: "Send status, label or both." });
 
 /**
  * verified: the installed script is the generated copy. accepted: it differs, but has not changed since the first report or
@@ -141,6 +153,7 @@ export interface LoginIp {
   country_code: string | null;
   status: LoginIpStatus;
   source: "history" | "login" | "manual";
+  /** Where the IP comes from, as typed by an admin ("Office VPN"); empty when nobody has. Shown as its Source. */
   label: string;
   login_count: number;
   last_user: string | null;

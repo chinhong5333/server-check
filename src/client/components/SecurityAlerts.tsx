@@ -4,6 +4,7 @@ import type { AgentSecurityResponse, LoginIpDecision, SecurityEventType } from "
 import { apiFetch } from "../api";
 import { formatDateTime } from "../lib/format";
 import { t } from "../i18n";
+import { LoginIpSourceDialog } from "./LoginIpSourceDialog";
 import { ModalDialog } from "./ModalDialog";
 import { useToast } from "./ToastProvider";
 
@@ -69,9 +70,7 @@ function AcknowledgeButton({ agentId, event, onDone }: { agentId: string; event:
   }
   return <>
     <button ref={trigger} type="button" className="button button--secondary agent-security__ack" aria-haspopup="dialog" onClick={() => setOpen(true)}
-      aria-label={t(ips.length ? "Acknowledge Alert: {0}" : "Acknowledge {0}", securityEventTitle(event.incident_type))}><CheckCheck aria-hidden="true" />
-      {/* A login alert also has Acknowledge IP beside it, so this one names the alert. */}
-      {ips.length ? t("Acknowledge Alert") : t("Acknowledge")}</button>
+      aria-label={t("Acknowledge {0}", securityEventTitle(event.incident_type))}><CheckCheck aria-hidden="true" />{t("Acknowledge")}</button>
     <ModalDialog id={prefix} open={open} labelledBy={`${prefix}-title`} describedBy={`${prefix}-description`} restoreFocusTo={trigger.current}
       onDismiss={close} dialogClassName="agent-dialog--compact" surfaceClassName="agent-dialog__surface form-surface">
       <div className="section-heading"><h2 id={`${prefix}-title`}>{t("Acknowledge Alert")}</h2>
@@ -111,28 +110,26 @@ function AcknowledgeButton({ agentId, event, onDone }: { agentId: string; event:
   </>;
 }
 
-/** One click for the common case: the new IP is the team's. Acknowledges every IP in the alert and closes it. */
+/** The common case: the new IP is the team's. Asks for its source (optional), then acknowledges every IP in the alert and closes it. */
 function MarkSafeButton({ agentId, event, onDone }: { agentId: string; event: SecurityEvent; onDone: () => void }) {
   const { showToast } = useToast();
-  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const ips = loginIps(event);
-  async function markSafe() {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await apiFetch(`/api/v1/agents/${agentId}/incidents/${encodeURIComponent(event.id)}/acknowledge`,
-        { method: "POST", body: JSON.stringify({ login_ip_decision: "safe" }) });
-      showToast({ tone: "success", message: ips.length === 1 ? t("{0} acknowledged. Its alert is closed.", ips[0]!)
-        : t("{0} IP addresses acknowledged. The alert is closed.", ips.length) });
-      onDone();
-    } catch (cause) {
-      showToast({ tone: "error", message: cause instanceof Error ? cause.message : t("Could not update this IP address.") });
-      setBusy(false);
-    }
+  async function markSafe(source: string) {
+    await apiFetch(`/api/v1/agents/${agentId}/incidents/${encodeURIComponent(event.id)}/acknowledge`,
+      { method: "POST", body: JSON.stringify({ login_ip_decision: "safe", ...(source ? { login_ip_label: source } : {}) }) });
+    setOpen(false);
+    showToast({ tone: "success", message: ips.length === 1 ? t("{0} acknowledged. Its alert is closed.", ips[0]!)
+      : t("{0} IP addresses acknowledged. The alert is closed.", ips.length) });
+    onDone();
   }
-  return <button type="button" className="button button--primary" disabled={busy} onClick={() => void markSafe()}
+  return <><button ref={trigger} type="button" className="button button--primary" aria-haspopup="dialog" onClick={() => setOpen(true)}
     aria-label={ips.length === 1 ? t("Acknowledge IP {0}", ips[0]!) : t("Acknowledge IP: {0}", ips.join(", "))}>
-    <ShieldCheck aria-hidden="true" />{busy ? t("Saving…") : t("Acknowledge IP")}</button>;
+    <ShieldCheck aria-hidden="true" />{t("Acknowledge IP")}</button>
+    <LoginIpSourceDialog id={`acknowledge-ip-${event.id}`} open={open} title={t("Acknowledge IP")} ips={ips} restoreFocusTo={trigger.current}
+      lead={t("Future logins will not alert on any server in this project.")} submit={{ label: t("Acknowledge IP"), icon: <ShieldCheck aria-hidden="true" /> }}
+      onSubmit={markSafe} onClose={() => setOpen(false)} /></>;
 }
 
 /** Open security alerts, one compact row each (icon, title, cause, times, actions); each stays until someone acknowledges it. */

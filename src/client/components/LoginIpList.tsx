@@ -1,9 +1,10 @@
-import { BellRing, CheckCheck, ChevronDown, ChevronRight, Clock3, ChevronUp, CircleCheck, CircleHelp, CircleX, ExternalLink, Globe, LogIn, Plus, Search, Server, ShieldCheck, ShieldX, Trash2, User, UserCheck, X, type LucideIcon } from "lucide-react";
+import { BellRing, CheckCheck, ChevronDown, ChevronRight, Clock3, ChevronUp, CircleCheck, CircleHelp, CircleX, ExternalLink, Globe, LogIn, Pencil, Plus, Search, Server, ShieldCheck, ShieldX, Trash2, User, UserCheck, X, type LucideIcon } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
-import { createLoginIpBodySchema, isUnreviewedLoginIp, type AgentSecurityResponse, type LoginIp, type LoginIpDecision } from "../../shared/security";
+import { createLoginIpBodySchema, isUnreviewedLoginIp, LOGIN_IP_LABEL_MAX, type AgentSecurityResponse, type LoginIp, type LoginIpDecision } from "../../shared/security";
 import { apiFetch } from "../api";
 import { formatCompactDateTime, formatCountry, formatDateTime, formatRelativeTime } from "../lib/format";
 import { t } from "../i18n";
+import { LoginIpSourceDialog } from "./LoginIpSourceDialog";
 import { ModalDialog } from "./ModalDialog";
 import { useToast } from "./ToastProvider";
 
@@ -27,12 +28,30 @@ const SOURCE_VIEW: Record<NonNullable<LoginIp["known_source"]>, { label: () => s
   github: { label: () => "GitHub", hint: () => t("This IP is on GitHub's published list. Anyone can use GitHub's servers, so check that the time matches your deploy."), tone: "github", Icon: Server }
 };
 
-function IpSource({ entry }: { entry: LoginIp }) {
-  const view = entry.known_source ? SOURCE_VIEW[entry.known_source] : null;
-  if (!view) return <span className="agent-security__ip-source agent-security__ip-source--unknown" title={t("No match with Server Check sign-ins or GitHub.")}>
-    <span aria-hidden="true">-</span><span className="visually-hidden">{t("No Known Source")}</span></span>;
+/** The source Server Check found by itself. */
+function KnownSource({ source }: { source: NonNullable<LoginIp["known_source"]> }) {
+  const view = SOURCE_VIEW[source];
   return <span className={`agent-security__ip-source agent-security__ip-source--${view.tone}`} title={`${view.label()} · ${view.hint()}`}>
     <view.Icon aria-hidden="true" /><span className="agent-security__ip-source-text">{view.label()}</span></span>;
+}
+
+/**
+ * The Source of an IP: the text an admin typed on the first line and the match Server Check found on the second, or whichever
+ * of the two exists; "-" (or emptyText) when neither does. With onEdit (phone cards) the whole cell is a button; the table has
+ * an edit button in its Action column instead.
+ */
+function IpSource({ entry, emptyText, onEdit }: { entry: LoginIp; emptyText?: string; onEdit?: (trigger: HTMLButtonElement) => void }) {
+  const content = <span className="agent-security__ip-source-lines">
+    {entry.label ? <span className="agent-security__ip-source agent-security__ip-source--typed" title={entry.label}>
+      <span className="agent-security__ip-source-text">{entry.label}</span></span> : null}
+    {entry.known_source ? <KnownSource source={entry.known_source} /> : null}
+    {entry.label || entry.known_source ? null
+      : <span className="agent-security__ip-source agent-security__ip-source--unknown" title={t("No match with Server Check sign-ins or GitHub.")}>
+        {emptyText ?? <><span aria-hidden="true">-</span><span className="visually-hidden">{t("No Known Source")}</span></>}</span>}
+  </span>;
+  if (!onEdit) return <div className="agent-security__ip-source-cell">{content}</div>;
+  return <button type="button" className="agent-security__ip-source-cell" aria-haspopup="dialog" onClick={(event) => onEdit(event.currentTarget)}>
+    {content}<Pencil aria-hidden="true" /><span className="visually-hidden">{t("Edit Source For {0}", entry.ip_address)}</span></button>;
 }
 
 const location = (entry: LoginIp): string => entry.country_code ? formatCountry(entry.country_code) : t("Unknown Location");
@@ -44,17 +63,16 @@ function CountryBadge({ entry }: { entry: LoginIp }) {
     <span aria-hidden="true">-</span><span className="visually-hidden">{location(entry)}</span></span>;
 }
 
-/** The line under the IP and its country badge: your note, how often it logs in and when it last did. */
+/** The line under the IP and its country badge: how often it logs in and when it last did. */
 function summarize(entry: LoginIp): string {
   const parts: string[] = [];
-  if (entry.label) parts.push(entry.label);
   if (entry.login_count > 0) parts.push(entry.login_count === 1 ? t("1 Login") : t("{0} Logins", entry.login_count));
   parts.push(entry.last_seen_at ? formatCompactDateTime(entry.last_seen_at) : t("No Logins Yet"));
-  // On phones the line wraps between parts, never inside a date or a count. A note can be long, so it wraps anywhere.
-  return parts.map((part) => part === entry.label ? part : part.replace(/ /g, "\u00a0")).join(" · ");
+  // On phones the line wraps between parts, never inside a date or a count.
+  return parts.map((part) => part.replace(/ /g, "\u00a0")).join(" · ");
 }
 
-/** True when the search text is part of the IP, its country or your note. An empty search matches everything. */
+/** True when the search text is part of the IP, its country or its typed source. An empty search matches everything. */
 const matches = (entry: LoginIp, needle: string): boolean => !needle
   || [entry.ip_address, location(entry), entry.label].some((text) => text.toLowerCase().includes(needle));
 
@@ -127,6 +145,8 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
   const addButton = useRef<HTMLButtonElement>(null);
   /** The IP whose remove question is open, and the button that opened it. */
   const [removing, setRemoving] = useState<{ entry: LoginIp; trigger: HTMLButtonElement | null } | null>(null);
+  /** The IP whose source is being edited, and the button that opened it. */
+  const [editing, setEditing] = useState<{ entry: LoginIp; trigger: HTMLButtonElement } | null>(null);
   const busy = busyId !== null;
   /** Groups the user expanded with Show All. */
   const [expanded, setExpanded] = useState<{ detected: boolean; safe: boolean }>({ detected: false, safe: false });
@@ -164,6 +184,14 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
         : t("{0} acknowledged. It will not raise alerts anymore.", entry.ip_address);
     }, t("Could not update this IP address."));
   }
+
+  async function saveSource(entry: LoginIp, label: string) {
+    await apiFetch(`/api/v1/agents/${agentId}/login-ips/${encodeURIComponent(entry.id)}`, { method: "PATCH", body: JSON.stringify({ label }) });
+    setEditing(null);
+    showToast({ tone: "success", message: label ? t("Source saved for {0}.", entry.ip_address) : t("Source removed from {0}.", entry.ip_address) });
+    onChanged();
+  }
+  const editSource = (entry: LoginIp) => canManage ? (trigger: HTMLButtonElement) => setEditing({ entry, trigger }) : undefined;
 
   function closeRemove() {
     if (busyId !== null) return;
@@ -208,7 +236,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
           <span className={`status status--${view.tone} agent-security__ip-status`} title={view.hint}><view.Icon aria-hidden="true" />{view.label}</span></div>
         <div className="agent-security__ip-card-meta"><CountryBadge entry={entry} />
           <span className="agent-security__ip-meta">{summarize(entry)}</span></div>
-        {entry.known_source ? <IpSource entry={entry} /> : null}
+        {canManage || entry.label || entry.known_source ? <IpSource entry={entry} emptyText={t("Add Source")} onEdit={editSource(entry)} /> : null}
         {canManage ? <div className="agent-security__ip-card-actions">
           {entry.status !== "safe" ? <button type="button" className="agent-security__ip-action agent-security__ip-action--safe" disabled={busy}
             aria-label={t("Acknowledge {0}", entry.ip_address)} onClick={() => mark(entry, "safe")}><ShieldCheck aria-hidden="true" />{t("Acknowledge")}</button> : null}
@@ -263,6 +291,9 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
             {entry.status !== "unsafe" || entry.reviewed_at === null ? <button type="button" className="agent-security__ip-action agent-security__ip-action--unsafe" disabled={busy}
               aria-label={t("Mark {0} Unsafe", entry.ip_address)} title={t("Mark Unsafe")} onClick={() => mark(entry, "unsafe")}>
               <ShieldX aria-hidden="true" /></button> : null}
+            <button type="button" className="agent-security__ip-action agent-security__ip-action--edit" disabled={busy} aria-haspopup="dialog"
+              aria-label={t("Edit Source For {0}", entry.ip_address)} title={t("Edit Source")} onClick={(event) => setEditing({ entry, trigger: event.currentTarget })}>
+              <Pencil aria-hidden="true" /></button>
             <button type="button" className="agent-security__ip-action agent-security__ip-action--remove" disabled={busy} aria-haspopup="dialog"
               onClick={(event) => { setError(""); setRemoving({ entry, trigger: event.currentTarget }); }}
               aria-label={t("Remove {0}", entry.ip_address)} title={t("Remove")}><Trash2 aria-hidden="true" /></button>
@@ -306,6 +337,10 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
       <button type="button" className="button button--danger" disabled={busy} onClick={() => forget(removing.entry)}>{busy ? t("Removing") : t("Remove")}</button>
     </div> : null}
   </ModalDialog> : null;
+
+  const sourceDialog = canManage ? <LoginIpSourceDialog id={`login-ip-source-${agentId}`} open={editing !== null} title={t("Edit Source")}
+    ips={editing ? [editing.entry.ip_address] : []} initialSource={editing?.entry.label} restoreFocusTo={editing?.trigger ?? null}
+    submit={{ label: t("Save") }} onSubmit={(source) => editing ? saveSource(editing.entry, source) : Promise.resolve()} onClose={() => setEditing(null)} /> : null;
 
   function openSheet(group: "detected" | "safe", trigger: HTMLButtonElement) {
     setError(""); setQuery(""); setSheetTrigger(trigger); setSheet(group);
@@ -419,8 +454,8 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
           <input id={`login-ip-${agentId}`} data-dialog-initial-focus inputMode="text" autoComplete="off" spellCheck={false} maxLength={45} required disabled={busy}
             aria-invalid={error ? true : undefined} aria-describedby={error ? `login-ip-error-${agentId}` : undefined}
             value={ipAddress} onChange={(change) => setIpAddress(change.target.value)} /></div>
-        <div className="field"><label htmlFor={`login-ip-label-${agentId}`}>{t("Label")}</label>
-          <input id={`login-ip-label-${agentId}`} autoComplete="off" maxLength={120} disabled={busy} value={label} onChange={(change) => setLabel(change.target.value)} /></div>
+        <div className="field"><label htmlFor={`login-ip-label-${agentId}`}>{t("Source (Optional)")}</label>
+          <input id={`login-ip-label-${agentId}`} autoComplete="off" maxLength={LOGIN_IP_LABEL_MAX} disabled={busy} value={label} onChange={(change) => setLabel(change.target.value)} /></div>
         <div className="field"><label htmlFor={`login-ip-status-${agentId}`}>{t("Status")}</label>
           <select id={`login-ip-status-${agentId}`} disabled={busy} value={status} onChange={(change) => setStatus(change.target.value as LoginIpDecision)}>
             <option value="safe">{t("Acknowledged")}</option><option value="unsafe">{t("Unsafe")}</option></select></div>
@@ -432,5 +467,6 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
       </form>
     </ModalDialog> : null}
     {removeDialog}
+    {sourceDialog}
   </section>;
 }

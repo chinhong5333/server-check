@@ -5,7 +5,9 @@ import { spawn } from "node:child_process";
 import type { PoolConnection } from "mysql2/promise";
 import { describe, expect, it } from "vitest";
 import { telemetryPayloadSchema } from "../../src/shared/contracts.js";
-import { DEFAULT_SECURITY_CHECKS, type LoginIpStatus, type SecurityChecks, type SecurityReport } from "../../src/shared/security.js";
+import {
+  acknowledgeIncidentBodySchema, DEFAULT_SECURITY_CHECKS, updateLoginIpBodySchema, type LoginIpStatus, type SecurityChecks, type SecurityReport
+} from "../../src/shared/security.js";
 import { generateAgentScript } from "../../src/server/services/agent-script.js";
 import {
   acceptCurrentScript, awaitingChecks, compareWatchedFiles, CONFIRM_REPORTS, evaluateSecurityReport, processSecurityReport, readSecurityState, scriptBodyForIntegrity,
@@ -371,4 +373,15 @@ describe.runIf(shell)("generated agent security report", () => {
       rmSync(folder, { recursive: true, force: true });
     }
   }, 60_000);
+});
+
+describe("login IP source input", () => {
+  it("accepts a source with a decision or on its own, and names the problem otherwise", () => {
+    expect(acknowledgeIncidentBodySchema.parse({ login_ip_decision: "safe", login_ip_label: " Office " })).toEqual({ login_ip_decision: "safe", login_ip_label: "Office" });
+    expect(acknowledgeIncidentBodySchema.parse({ login_ip_decision: null })).toEqual({ login_ip_decision: null });
+    expect(acknowledgeIncidentBodySchema.safeParse({ login_ip_decision: null, login_ip_label: "Office" }).error?.issues[0]?.path).toEqual(["login_ip_label"]);
+    expect(updateLoginIpBodySchema.parse({ label: "" })).toEqual({ label: "" });
+    expect(updateLoginIpBodySchema.parse({ status: "unsafe" })).toEqual({ status: "unsafe" });
+    for (const body of [{}, { label: "x".repeat(121) }, { source: "Office" }]) expect(updateLoginIpBodySchema.safeParse(body).success).toBe(false);
+  });
 });
