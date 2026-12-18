@@ -31,7 +31,8 @@ function IpSource({ entry }: { entry: LoginIp }) {
   const view = entry.known_source ? SOURCE_VIEW[entry.known_source] : null;
   if (!view) return <span className="agent-security__ip-source agent-security__ip-source--unknown" title={t("No match with Server Check sign-ins or GitHub.")}>
     <span aria-hidden="true">-</span><span className="visually-hidden">{t("No Known Source")}</span></span>;
-  return <span className={`agent-security__ip-source agent-security__ip-source--${view.tone}`} title={view.hint()}><view.Icon aria-hidden="true" />{view.label()}</span>;
+  return <span className={`agent-security__ip-source agent-security__ip-source--${view.tone}`} title={`${view.label()} · ${view.hint()}`}>
+    <view.Icon aria-hidden="true" /><span className="agent-security__ip-source-text">{view.label()}</span></span>;
 }
 
 const location = (entry: LoginIp): string => entry.country_code ? formatCountry(entry.country_code) : t("Unknown Location");
