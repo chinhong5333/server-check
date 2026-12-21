@@ -156,7 +156,7 @@ const SelfCheckHelp = ({ off }: { off?: HintOff | null }) => <SecurityHint id="s
 const sshGroups = (): HintGroup[][] => [[
   { title: t("IP Status"), items: [
     item(t("Unknown"), CircleHelp, [], t("Nobody has decided on this IP yet. Its next login alerts once, then waits for you.")),
-    item(t("Ack'd"), CircleCheck, [], t("Acknowledged: your team's IP. Logins from it never alert, on any server in this project.")),
+    item(t("Ack'd"), CircleCheck, [], t("Acknowledged: your team's IP. Its logins to this server never alert.")),
     item(t("Unsafe"), CircleX, [], t("You marked it unsafe. Every login from it alerts."))
   ] },
   { title: t("Actions"), items: [
@@ -167,7 +167,7 @@ const sshGroups = (): HintGroup[][] => [[
 ]];
 
 const SshLoginsHelp = ({ off }: { off?: HintOff | null }) => <SecurityHint id="ssh-logins-hint" buttonLabel={t("Show SSH Logins Guide")} title={t("SSH Logins Guide")}
-  description={t("Reads SSH logins every minute. The IP list is shared by every server in this project.")} columns={sshGroups()} off={off}
+  description={t("Reads SSH logins every minute. Each server keeps its own IP list.")} columns={sshGroups()} off={off}
   noteTitle={t("Start Here")} note={t("IPs from the server's SSH logs start as Unknown. Acknowledge only your team's IPs.")} />;
 
 /** What each card's help says while its check is off. */
@@ -176,7 +176,7 @@ const OFF_TEXT: Record<SecurityCheckKey, () => string> = {
   watched_files: () => t("File details are not saved. A change raises no alert."),
   listening_ports: () => t("Open ports are not saved. A new port raises no alert."),
   agent_self_check: () => t("The script is still checked every minute. A changed script raises no alert."),
-  ssh_logins: () => t("Logins from this agent are not saved and raise no alert. Other agents in this project can still add IPs.")
+  ssh_logins: () => t("Logins to this server are not saved and raise no alert.")
 };
 
 /** One check card: a big number with its label, one short detail line and an optional action. Longer text belongs in the card's help dialog. */
@@ -297,7 +297,7 @@ function SecurityGroups({ agentId, data, canManage, onChanged, onTurnOn }: {
       </div>
     </section>
     <section className={`agent-security__group agent-security__group--access agent-security__group--${login.tone}`} aria-label={t("Access")}>
-      <LoginIpList agentId={agentId} loginIps={data.login_ips} learnedAt={data.login_history_learned_at} canManage={canManage} onChanged={onChanged}
+      <LoginIpList agentId={agentId} loginIps={data.login_ips} learnedAt={data.login_history_learned_at} reporting={data.report !== null} canManage={canManage} onChanged={onChanged}
         status={login} lastLogin={data.report?.logins.at(-1) ?? null} offBar={checks.ssh_logins ? null : <OffBar onTurnOn={onTurnOn} />}
         help={<SshLoginsHelp off={offNote("ssh_logins")} />} />
     </section>

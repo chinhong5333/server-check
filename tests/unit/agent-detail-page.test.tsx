@@ -167,7 +167,7 @@ describe("agent detail incident history", () => {
     const statusSummary = screen.getByLabelText("Agent Status Summary");
     expect(within(statusSummary).getByText("Critical")).toBeInTheDocument();
     expect(within(statusSummary).getByText("Heartbeat Overdue")).toBeInTheDocument();
-    expect(within(statusSummary).getByText("Overdued")).toBeInTheDocument();
+    expect(within(statusSummary).getByText("Overdue By")).toBeInTheDocument();
     expect(within(statusSummary).getByText("Last Heartbeat Received")).toBeInTheDocument();
     expect(within(statusSummary).getByText("Alert If No Heartbeat For")).toBeInTheDocument();
     expect(within(statusSummary).queryByText("Heartbeat Interval")).not.toBeInTheDocument();

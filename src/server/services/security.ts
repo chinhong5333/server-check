@@ -350,7 +350,7 @@ function checkPorts(state: SecurityState, addresses: string[]): string[] {
 /**
  * Pure rules: compares one report with the stored state and lists the events to raise.
  * The first report only records a baseline, so activity from before monitoring started never raises an alert.
- * @param loginIps The project's known login IPs (normalized) and their status.
+ * @param loginIps This server's known login IPs (normalized) and their status.
  * @param alertedIps Undecided IPs the open login alert already told the team about; more logins from them stay quiet.
  * @param deployLogins This application's own recent deploys; the one login that started each is neither listed nor alerted.
  * @param checks The agent's switches; a check that is off raises nothing and none of its data is kept.
@@ -458,9 +458,9 @@ export function evaluateSecurityReport(previous: SecurityState, received: Securi
  */
 async function upsertLoginIp(connection: PoolConnection, agent: AgentIdentity, update: LoginIpUpdate, now: number): Promise<void> {
   await connection.execute(
-    `INSERT INTO project_login_ips (public_id, project_id, ip_address, status, source, label, login_count, last_user, last_agent_id,
+    `INSERT INTO agent_login_ips (public_id, agent_id, ip_address, status, source, label, login_count, last_user,
        first_seen_at, last_seen_at, created_by, created_at, updated_at, is_delete)
-     VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, NULL, ?, ?, 0)
+     VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, NULL, ?, ?, 0)
      ON DUPLICATE KEY UPDATE
        status = IF(is_delete = 1, VALUES(status), status),
        source = IF(is_delete = 1, VALUES(source), source),
@@ -470,12 +470,11 @@ async function upsertLoginIp(connection: PoolConnection, agent: AgentIdentity, u
        login_count = IF(is_delete = 1, VALUES(login_count),
          IF(VALUES(source) = 'history', GREATEST(login_count, VALUES(login_count)), login_count + VALUES(login_count))),
        last_user = IF(is_delete = 1 OR VALUES(last_seen_at) >= COALESCE(last_seen_at, 0), VALUES(last_user), last_user),
-       last_agent_id = IF(is_delete = 1 OR VALUES(last_seen_at) >= COALESCE(last_seen_at, 0), VALUES(last_agent_id), last_agent_id),
        first_seen_at = IF(is_delete = 1 OR first_seen_at IS NULL, VALUES(first_seen_at), LEAST(first_seen_at, VALUES(first_seen_at))),
        last_seen_at = IF(is_delete = 1, VALUES(last_seen_at), GREATEST(COALESCE(last_seen_at, 0), VALUES(last_seen_at))),
        updated_at = VALUES(updated_at),
        is_delete = 0`,
-    [randomUUID(), agent.projectInternalId, update.ip, update.status, update.source, update.count, update.user, agent.agentInternalId,
+    [randomUUID(), agent.agentInternalId, update.ip, update.status, update.source, update.count, update.user,
       update.first_at, update.last_at, now, now]);
 }
 
@@ -513,7 +512,7 @@ export async function processSecurityReport(connection: PoolConnection, agent: A
   const scriptBody = agentRows[0]?.script_body == null ? null : String(agentRows[0].script_body);
   const stateValue: unknown = agentRows[0]?.security_state_json ?? null;
   const [ipRows] = await connection.execute<RowDataPacket[]>(
-    "SELECT ip_address, status, reviewed_at FROM project_login_ips WHERE project_id = ? AND is_delete = 0", [agent.projectInternalId]);
+    "SELECT ip_address, status, reviewed_at FROM agent_login_ips WHERE agent_id = ? AND is_delete = 0", [agent.agentInternalId]);
   const loginIps = new Map(ipRows.map((row) => [normalizeIp(String(row.ip_address)), row.status as LoginIpStatus]));
   const decidedIps = new Set(ipRows.filter((row) => !isUnreviewedLoginIp({ status: row.status as LoginIpStatus, reviewed_at: row.reviewed_at as number | null }))
     .map((row) => normalizeIp(String(row.ip_address))));

@@ -145,7 +145,7 @@ export const updateLoginIpBodySchema = z.object({ status: z.enum(LOGIN_IP_DECISI
  */
 export type IntegrityStatus = "verified" | "accepted" | "modified" | "not_tracked" | "not_reported";
 
-/** One SSH login IP known to a project. Shared by every agent in the project. */
+/** One SSH login IP known to one server. Each agent keeps its own list. */
 export interface LoginIp {
   id: string;
   ip_address: string;
@@ -157,7 +157,6 @@ export interface LoginIp {
   label: string;
   login_count: number;
   last_user: string | null;
-  last_server_name: string | null;
   first_seen_at: number | null;
   last_seen_at: number | null;
   reviewed_at: number | null;

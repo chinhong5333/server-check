@@ -1,6 +1,6 @@
 import { AlertTriangle, CircleX } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { formatDateTime, formatTime, serverUptimeText } from "../lib/format";
+import { formatDateTime, formatTime, serverUptimeText, shortDurationText } from "../lib/format";
 import { statusClock } from "../lib/status-clock";
 import { HEARTBEAT_GRACE_SECONDS } from "../../shared/heartbeat";
 import { heartbeatDuration, heartbeatSummary, statusNotice, type SummaryAgent } from "./AgentHeartbeatSummary";
@@ -17,13 +17,14 @@ function SegmentMeter({ fraction }: { fraction: number }) {
   </span>;
 }
 
-/** Compact clock text for the countdown ring: m:ss, or h:mm:ss from one hour. */
-function clockText(milliseconds: number): string {
+/**
+ * Clock text inside the countdown ring, short enough to stay inside the circle: m:ss under an hour, then the two largest
+ * units ("1h 5m", "2d 17h"). The text under the value keeps the full time.
+ */
+export function clockText(milliseconds: number): string {
   const total = Math.max(0, Math.floor(milliseconds / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = String(total % 60).padStart(2, "0");
-  return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`;
+  if (total >= 3600) return shortDurationText(total);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
 /** One latest-reading tile of the Ver 2 layout: a value with either a utilization meter or a short trend line. */
@@ -80,6 +81,8 @@ export function AgentStatusOverview({ agent, help, readings, notificationsMuted 
     return () => window.clearTimeout(timer);
   }, [beat]);
   const ringState = summary.overdue ? " agent-reading__ring--overdue" : remaining <= 0.25 ? " agent-reading__ring--low" : "";
+  // Six or more characters ("+12:35", "+2d 17h") are set smaller so they stay inside the circle.
+  const ringClock = summary.deadline === null ? "" : summary.overdue ? `+${clockText(asOf - summary.deadline)}` : clockText(summary.deadline - asOf);
   const delivery = notificationsMuted ? t("TG Muted During Maintenance") : notice?.delivery;
   return <section className="agent-overview" aria-label={t("Agent Status Summary")}>
     <span className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
@@ -110,14 +113,14 @@ export function AgentStatusOverview({ agent, help, readings, notificationsMuted 
         <strong className="agent-reading__value">{summary.elapsed}</strong>
         <p title={summary.deadline === null ? undefined : t("Marked Overdue At: {0}", formatDateTime(summary.deadline))}>
           {summary.deadline === null ? t("A deadline starts after the first heartbeat.")
-            : summary.overdue ? <>{t("Overdued")}{" "}<strong>{summary.timing}</strong></>
+            : summary.overdue ? <>{t("Overdue By")}{" "}<strong>{summary.timing}</strong></>
               : <>{t("Marked Overdue At")}{" "}<strong>{formatTime(summary.deadline)}</strong></>}
         </p>
         {/* Countdown ring: drains toward the overdue point; once overdue it turns red and counts up. */}
         {/* Each tick glides into the next second; a new heartbeat sweeps the arc back to full with a single beat. */}
         {summary.deadline !== null ? <span
           className={`agent-reading__ring${ringState}${refilling ? " agent-reading__ring--refilling" : ""}`}
-          role="timer" aria-live="off" aria-label={`${summary.overdue ? t("Overdued") : t("Time Until Marked Overdue")} ${summary.timing}`}>
+          role="timer" aria-live="off" aria-label={`${summary.overdue ? t("Overdue By") : t("Time Until Marked Overdue")} ${summary.timing}`}>
           <svg viewBox="0 0 48 48" aria-hidden="true">
             <defs>
               <linearGradient id={ringGradientId} x1="0" y1="0" x2="1" y2="1">
@@ -136,7 +139,7 @@ export function AgentStatusOverview({ agent, help, readings, notificationsMuted 
             </g>
           </svg>
           <span key={`centre-${beat}`} className={beat > 0 ? "is-beat" : undefined} aria-hidden="true">
-            <strong>{summary.overdue ? `+${clockText(asOf - summary.deadline)}` : clockText(summary.deadline - asOf)}</strong>
+            <strong data-long={ringClock.length > 5 ? true : undefined}>{ringClock}</strong>
             <small>{summary.overdue ? t("Late") : t("Left")}</small>
           </span>
         </span> : null}

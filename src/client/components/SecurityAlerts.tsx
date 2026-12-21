@@ -92,7 +92,7 @@ function AcknowledgeButton({ agentId, event, onDone }: { agentId: string; event:
         {ips.length ? <fieldset className="field--wide agent-security__decision">
           <legend>{t("What Are These IPs?")} <code>{ips.join(", ")}</code></legend>
           {([
-            ["safe", t("Acknowledge IP"), t("My team. Future logins from these IPs will not alert on any server in this project.")],
+            ["safe", t("Acknowledge IP"), t("My team. Future logins from these IPs to this server will not alert.")],
             ["unsafe", t("Mark Unsafe"), t("Not us. Every login from these IPs will raise an alert.")],
             [null, t("Decide Later"), t("Close this alert only. The next login from these IPs alerts again.")]
           ] as const).map(([value, title, help]) => <label key={title} className="agent-security__trust">
@@ -128,7 +128,7 @@ function MarkSafeButton({ agentId, event, onDone }: { agentId: string; event: Se
     aria-label={ips.length === 1 ? t("Acknowledge IP {0}", ips[0]!) : t("Acknowledge IP: {0}", ips.join(", "))}>
     <ShieldCheck aria-hidden="true" />{t("Acknowledge IP")}</button>
     <LoginIpSourceDialog id={`acknowledge-ip-${event.id}`} open={open} title={t("Acknowledge IP")} ips={ips} restoreFocusTo={trigger.current}
-      lead={t("Future logins will not alert on any server in this project.")} submit={{ label: t("Acknowledge IP"), icon: <ShieldCheck aria-hidden="true" /> }}
+      lead={t("Future logins from it to this server will not alert.")} submit={{ label: t("Acknowledge IP"), icon: <ShieldCheck aria-hidden="true" /> }}
       onSubmit={markSafe} onClose={() => setOpen(false)} /></>;
 }
 

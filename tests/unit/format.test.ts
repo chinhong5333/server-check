@@ -27,3 +27,11 @@ describe("monitoring number formatting", () => {
     expect(serverUptimeShortText(null)).toBe("Not Available");
   });
 });
+
+describe("countdown ring clock", () => {
+  it("keeps m:ss under an hour and two short units after, so long delays fit the circle", async () => {
+    const { clockText } = await import("../../src/client/components/AgentStatusOverview");
+    const at = (seconds: number) => clockText(seconds * 1000);
+    expect([at(59), at(3599), at(3600), at(3900), at(65 * 3600 + 18 * 60 + 52), at(86400), at(400 * 86400 + 7200)]).toEqual(["0:59", "59:59", "1h", "1h 5m", "2d 17h", "1d", "400d 2h"]);
+  });
+});

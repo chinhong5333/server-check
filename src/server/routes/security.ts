@@ -48,14 +48,13 @@ async function listSignInIps(config: AppConfig, userId: string | number): Promis
   return ips;
 }
 
-async function listLoginIps(config: AppConfig, projectId: string | number, userId: string | number): Promise<LoginIp[]> {
+/** This server's login IPs, with where each is known from. Every server keeps its own list. */
+async function listLoginIps(config: AppConfig, agentId: string | number, userId: string | number): Promise<LoginIp[]> {
   const [signInIps, isGithubRunner] = await Promise.all([listSignInIps(config, userId), getGithubRunnerCheck()]);
   const [rows] = await getPool(config).execute<RowDataPacket[]>(
-    `SELECT ip.public_id, ip.ip_address, ip.status, ip.source, ip.label, ip.login_count, ip.last_user, a.server_name AS last_server_name,
-            ip.first_seen_at, ip.last_seen_at, ip.reviewed_at
-     FROM project_login_ips ip LEFT JOIN agents a ON a.id = ip.last_agent_id
-     WHERE ip.project_id = ? AND ip.is_delete = 0
-     ORDER BY FIELD(ip.status, 'unsafe', 'new', 'learned', 'safe'), ip.last_seen_at DESC, ip.id DESC LIMIT 500`, [projectId]);
+    `SELECT public_id, ip_address, status, source, label, login_count, last_user, first_seen_at, last_seen_at, reviewed_at
+     FROM agent_login_ips WHERE agent_id = ? AND is_delete = 0
+     ORDER BY FIELD(status, 'unsafe', 'new', 'learned', 'safe'), last_seen_at DESC, id DESC LIMIT 500`, [agentId]);
   const countries = await ipCountryCodes(config, rows.map((row) => normalizeIp(String(row.ip_address))));
   const time = (value: unknown) => (value == null ? null : Number(value));
   const knownSource = (value: string): LoginIp["known_source"] => {
@@ -66,7 +65,7 @@ async function listLoginIps(config: AppConfig, projectId: string | number, userI
   };
   return rows.map((row) => ({
     id: row.public_id, ip_address: row.ip_address, country_code: countries.get(normalizeIp(String(row.ip_address))) ?? null, status: row.status as LoginIpStatus, source: row.source as LoginIp["source"],
-    label: row.label, login_count: Number(row.login_count), last_user: row.last_user ?? null, last_server_name: row.last_server_name ?? null,
+    label: row.label, login_count: Number(row.login_count), last_user: row.last_user ?? null,
     first_seen_at: time(row.first_seen_at), last_seen_at: time(row.last_seen_at), reviewed_at: time(row.reviewed_at),
     known_source: knownSource(String(row.ip_address))
   }));
@@ -80,43 +79,36 @@ async function writeAudit(connection: PoolConnection, userId: string | number, p
 }
 
 /**
- * Closes open "Login From New IP" alerts in the project once every IP in them is marked safe, so a safe IP stops ringing.
- * Runs in its own transaction after the status change has committed, locking each agent before its incidents
+ * Closes this server's open "Login From New IP" alerts once every IP in them is acknowledged, so a safe IP stops ringing.
+ * Runs in its own transaction after the status change has committed, locking the agent before its incidents
  * (the same order as heartbeats) so the two never deadlock.
  * @returns The number of alerts closed.
  */
-async function resolveSafeLoginAlerts(config: AppConfig, projectId: string | number, userId: string | number): Promise<number> {
-  const [candidates] = await getPool(config).execute<RowDataPacket[]>(
-    `SELECT DISTINCT i.agent_id FROM incidents i INNER JOIN agents a ON a.id = i.agent_id
-     WHERE a.project_id = ? AND a.is_delete = 0 AND i.incident_type = 'unknown_login' AND i.status = 'open' AND i.is_delete = 0`, [projectId]);
-  let closed = 0;
-  for (const candidate of candidates) {
-    closed += await withTransaction(config, async (connection) => {
-      if (!await lockAgentAlerts(connection, String(candidate.agent_id))) return 0;
-      const [safeRows] = await connection.execute<RowDataPacket[]>(
-        "SELECT ip_address FROM project_login_ips WHERE project_id = ? AND status = 'safe' AND is_delete = 0", [projectId]);
-      const safe = new Set(safeRows.map((row) => normalizeIp(String(row.ip_address))));
-      const [incidents] = await connection.execute<RowDataPacket[]>(
-        `SELECT id, public_id, details_json FROM incidents
-         WHERE agent_id = ? AND incident_type = 'unknown_login' AND status = 'open' AND is_delete = 0 FOR UPDATE`, [candidate.agent_id]);
-      const now = Date.now();
-      let count = 0;
-      for (const incident of incidents) {
-        const details = json(incident.details_json) as { ips?: unknown } | null;
-        const ips = Array.isArray(details?.ips) ? details.ips.filter((ip): ip is string => typeof ip === "string") : [];
-        if (!ips.length || !ips.every((ip) => safe.has(normalizeIp(ip)))) continue;
-        await connection.execute(
-          `UPDATE incidents SET status = 'resolved', resolved_at = ?, acknowledged_at = ?, acknowledged_by = ?, updated_at = ? WHERE id = ?`,
-          [now, now, userId, now, incident.id]);
-        await cancelIncidentAlerts(connection, incident.id, now);
-        await writeAudit(connection, userId, projectId, "security.event.acknowledge", "incident", String(incident.public_id),
-          { incident_type: "unknown_login", reason: "all_ips_marked_safe", ips }, now);
-        count++;
-      }
-      return count;
-    });
-  }
-  return closed;
+async function resolveSafeLoginAlerts(config: AppConfig, agentId: string | number, projectId: string | number, userId: string | number): Promise<number> {
+  return withTransaction(config, async (connection) => {
+    if (!await lockAgentAlerts(connection, String(agentId))) return 0;
+    const [safeRows] = await connection.execute<RowDataPacket[]>(
+      "SELECT ip_address FROM agent_login_ips WHERE agent_id = ? AND status = 'safe' AND is_delete = 0", [agentId]);
+    const safe = new Set(safeRows.map((row) => normalizeIp(String(row.ip_address))));
+    const [incidents] = await connection.execute<RowDataPacket[]>(
+      `SELECT id, public_id, details_json FROM incidents
+       WHERE agent_id = ? AND incident_type = 'unknown_login' AND status = 'open' AND is_delete = 0 FOR UPDATE`, [agentId]);
+    const now = Date.now();
+    let count = 0;
+    for (const incident of incidents) {
+      const details = json(incident.details_json) as { ips?: unknown } | null;
+      const ips = Array.isArray(details?.ips) ? details.ips.filter((ip): ip is string => typeof ip === "string") : [];
+      if (!ips.length || !ips.every((ip) => safe.has(normalizeIp(ip)))) continue;
+      await connection.execute(
+        `UPDATE incidents SET status = 'resolved', resolved_at = ?, acknowledged_at = ?, acknowledged_by = ?, updated_at = ? WHERE id = ?`,
+        [now, now, userId, now, incident.id]);
+      await cancelIncidentAlerts(connection, incident.id, now);
+      await writeAudit(connection, userId, projectId, "security.event.acknowledge", "incident", String(incident.public_id),
+        { incident_type: "unknown_login", reason: "all_ips_marked_safe", ips }, now);
+      count++;
+    }
+    return count;
+  });
 }
 
 export function createAgentSecurityRouter(config: AppConfig): Router {
@@ -126,7 +118,7 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
 
   /**
    * GET /api/v1/agents/:agent_id/security
-   * Latest security report, integrity status, open security events and the project's SSH login IPs.
+   * Latest security report, integrity status, open security events and this server's SSH login IPs.
    * Authorization: full admin or a sub-admin with view_projects.
    * @param {Request<{agent_id: string}>} request params.agent_id is the agent's public ID; query must be empty.
    * @param {import("express").Response<AgentSecurityResponse>} response Security summary; report is null until agent 1.6.0 reports.
@@ -151,7 +143,7 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
         details: json(row.details_json), opened_at: Number(row.opened_at), updated_at: Number(row.updated_at)
       })),
       login_history_learned_at: state.login_history_at,
-      login_ips: await listLoginIps(config, agent.project_id, request.auth!.userInternalId),
+      login_ips: await listLoginIps(config, agent.id, request.auth!.userInternalId),
       checks: readSecurityChecks(agent.security_checks_json),
       awaiting_checks: awaitingChecks(state)
     };
@@ -163,9 +155,9 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
    * Closes one open security event. Security events never close on their own. For agent_script_modified it also trusts the installed script as last reported.
    * Authorization: full admin or a sub-admin with view_projects and edit_agent_settings; CSRF required.
    * @param {"safe"|"unsafe"|null} request.body.login_ip_decision For unknown_login events, marks every IP in the alert safe or unsafe
-   *   for all servers in the project; null closes the alert without deciding (the next login from those IPs alerts again).
+   *   on this server only; null closes the alert without deciding (the next login from those IPs alerts again).
    * @param {string} [request.body.login_ip_label] Source saved on every IP in the alert, up to 120 characters; omitted keeps theirs. Needs a decision.
-   * @param {import("express").Response} response 200 with login_ip_count (IPs marked) and resolved_alert_count (other open login alerts closed because all their IPs are now safe).
+   * @param {import("express").Response} response 200 with login_ip_count (IPs marked) and resolved_alert_count (this server's other open login alerts closed because all their IPs are now safe).
    * @returns {Promise<void>}
    */
   router.post("/:agent_id/incidents/:incident_id/acknowledge", requirePermission("edit_agent_settings"), requireCsrf,
@@ -208,32 +200,32 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
           ips.push(...new Set(listed.map(normalizeIp)));
           for (const ip of ips) {
             await connection.execute(
-              `INSERT INTO project_login_ips (public_id, project_id, ip_address, status, source, label, login_count, reviewed_by, reviewed_at,
+              `INSERT INTO agent_login_ips (public_id, agent_id, ip_address, status, source, label, login_count, reviewed_by, reviewed_at,
                  created_by, created_at, updated_at, is_delete)
                VALUES (?, ?, ?, ?, 'login', ?, 0, ?, ?, ?, ?, ?, 0)
                ON DUPLICATE KEY UPDATE status = VALUES(status),${body.login_ip_label === undefined ? "" : " label = VALUES(label),"} reviewed_by = VALUES(reviewed_by), reviewed_at = VALUES(reviewed_at),
                  updated_at = VALUES(updated_at), is_delete = 0`,
-              [randomUUID(), agent.project_id, ip, body.login_ip_decision, body.login_ip_label ?? "", userId, now, userId, now, now]);
+              [randomUUID(), agent.id, ip, body.login_ip_decision, body.login_ip_label ?? "", userId, now, userId, now, now]);
           }
         }
         await writeAudit(connection, userId, agent.project_id, "security.event.acknowledge", "incident", request.params.incident_id,
           { incident_type: incident.incident_type, agent_id: request.params.agent_id, login_ip_decision: body.login_ip_decision, login_ip_label: body.login_ip_label, ips }, now);
-        return { count: ips.length, projectId: agent.project_id };
+        return { count: ips.length, agentId: agent.id, projectId: agent.project_id };
       });
-      // Other servers in the project may have open alerts for the same IPs.
+      // This server may have another open alert for the same IPs.
       const resolved = body.login_ip_decision === "safe" && marked.count > 0
-        ? await resolveSafeLoginAlerts(config, marked.projectId, request.auth!.userInternalId) : 0;
+        ? await resolveSafeLoginAlerts(config, marked.agentId, marked.projectId, request.auth!.userInternalId) : 0;
       response.json({ login_ip_count: marked.count, resolved_alert_count: resolved });
     }));
 
   /**
    * POST /api/v1/agents/:agent_id/login-ips
-   * Adds a login IP for every agent in this agent's project. A previously forgotten IP is restored with the new status.
+   * Adds a login IP to this agent's list. A previously forgotten IP is restored with the new status.
    * Authorization: full admin or a sub-admin with view_projects and edit_agent_settings; CSRF required.
    * @param {string} request.body.ip_address IPv4 or IPv6 address.
    * @param {string} request.body.label Source of the IP, up to 120 characters; may be empty.
    * @param {"safe"|"unsafe"} request.body.status safe never alerts; unsafe alerts on every login.
-   * @param {import("express").Response} response 201 with { id, resolved_alert_count } (open login alerts closed because all their IPs are now safe); 409 when the IP is already in the list.
+   * @param {import("express").Response} response 201 with { id, resolved_alert_count } (this server's open login alerts closed because all their IPs are now safe); 409 when the IP is already in the list.
    * @returns {Promise<void>}
    */
   router.post("/:agent_id/login-ips", requirePermission("edit_agent_settings"), requireCsrf,
@@ -247,34 +239,34 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
       const userId = request.auth!.userInternalId;
       const id = await withTransaction(config, async (connection) => {
         const [existing] = await connection.execute<RowDataPacket[]>(
-          "SELECT public_id, is_delete FROM project_login_ips WHERE project_id = ? AND ip_address = ? LIMIT 1 FOR UPDATE", [agent.project_id, ip]);
+          "SELECT public_id, is_delete FROM agent_login_ips WHERE agent_id = ? AND ip_address = ? LIMIT 1 FOR UPDATE", [agent.id, ip]);
         if (existing[0] && !Number(existing[0].is_delete)) throw new AppError(409, "login_ip_exists", "This IP address is already in the list.");
         const entryId: string = existing[0] ? String(existing[0].public_id) : randomUUID();
         if (existing[0]) {
           await connection.execute(
-            `UPDATE project_login_ips SET status = ?, source = 'manual', label = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?, is_delete = 0
+            `UPDATE agent_login_ips SET status = ?, source = 'manual', label = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?, is_delete = 0
              WHERE public_id = ?`, [body.status, body.label, userId, now, now, entryId]);
         } else {
           await connection.execute(
-            `INSERT INTO project_login_ips (public_id, project_id, ip_address, status, source, label, login_count, reviewed_by, reviewed_at,
+            `INSERT INTO agent_login_ips (public_id, agent_id, ip_address, status, source, label, login_count, reviewed_by, reviewed_at,
                created_by, created_at, updated_at, is_delete)
-             VALUES (?, ?, ?, ?, 'manual', ?, 0, ?, ?, ?, ?, ?, 0)`, [entryId, agent.project_id, ip, body.status, body.label, userId, now, userId, now, now]);
+             VALUES (?, ?, ?, ?, 'manual', ?, 0, ?, ?, ?, ?, ?, 0)`, [entryId, agent.id, ip, body.status, body.label, userId, now, userId, now, now]);
         }
         await writeAudit(connection, userId, agent.project_id, "security.login_ip.create", "login_ip", entryId,
           { ip_address: ip, label: body.label, status: body.status }, now);
         return entryId;
       });
-      const resolved = body.status === "safe" ? await resolveSafeLoginAlerts(config, agent.project_id, userId) : 0;
+      const resolved = body.status === "safe" ? await resolveSafeLoginAlerts(config, agent.id, agent.project_id, userId) : 0;
       response.status(201).json({ id, resolved_alert_count: resolved });
     }));
 
   /**
    * PATCH /api/v1/agents/:agent_id/login-ips/:login_ip_id
-   * Marks one login IP safe or unsafe, changes its source, or both, for every agent in this agent's project.
+   * Marks one of this agent's login IPs safe or unsafe, changes its source, or both.
    * Authorization: full admin or a sub-admin with view_projects and edit_agent_settings; CSRF required.
    * @param {"safe"|"unsafe"} [request.body.status] The decision; omitted keeps it.
    * @param {string} [request.body.label] Source of the IP, up to 120 characters; empty clears it, omitted keeps it. Send status, label or both.
-   * @param {import("express").Response} response 200 with resolved_alert_count, the open login alerts closed because all their IPs are now safe; 404 when the IP is not in this project's list.
+   * @param {import("express").Response} response 200 with resolved_alert_count, this server's open login alerts closed because all their IPs are now safe; 404 when the IP is not in this server's list.
    * @returns {Promise<void>}
    */
   router.patch("/:agent_id/login-ips/:login_ip_id", requirePermission("edit_agent_settings"), requireCsrf,
@@ -290,20 +282,20 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
           ...(body.status === undefined ? [] : [["status", body.status], ["reviewed_by", userId], ["reviewed_at", now]] as [string, string | number][]),
           ...(body.label === undefined ? [] : [["label", body.label]] as [string, string | number][]), ["updated_at", now]];
         const [result] = await connection.execute<ResultSetHeader>(
-          `UPDATE project_login_ips SET ${changes.map(([column]) => `${column} = ?`).join(", ")}
-           WHERE public_id = ? AND project_id = ? AND is_delete = 0`, [...changes.map(([, value]) => value), request.params.login_ip_id, agent.project_id]);
+          `UPDATE agent_login_ips SET ${changes.map(([column]) => `${column} = ?`).join(", ")}
+           WHERE public_id = ? AND agent_id = ? AND is_delete = 0`, [...changes.map(([, value]) => value), request.params.login_ip_id, agent.id]);
         if (result.affectedRows !== 1) throw new AppError(404, "login_ip_not_found", "This IP address is no longer in the list.");
         await writeAudit(connection, userId, agent.project_id, "security.login_ip.update", "login_ip", request.params.login_ip_id, { status: body.status, label: body.label }, now);
       });
-      const resolved = body.status === "safe" ? await resolveSafeLoginAlerts(config, agent.project_id, userId) : 0;
+      const resolved = body.status === "safe" ? await resolveSafeLoginAlerts(config, agent.id, agent.project_id, userId) : 0;
       response.json({ resolved_alert_count: resolved });
     }));
 
   /**
    * DELETE /api/v1/agents/:agent_id/login-ips/:login_ip_id
-   * Forgets one login IP (soft delete). Its next login raises a new-IP alert again.
+   * Forgets one of this agent's login IPs (soft delete). Its next login to this server raises a new-IP alert again.
    * Authorization: full admin or a sub-admin with view_projects and edit_agent_settings; CSRF required.
-   * @param {import("express").Response} response 204, or 404 when the IP is not in this project's list.
+   * @param {import("express").Response} response 204, or 404 when the IP is not in this server's list.
    * @returns {Promise<void>}
    */
   router.delete("/:agent_id/login-ips/:login_ip_id", requirePermission("edit_agent_settings"), requireCsrf,
@@ -313,8 +305,8 @@ export function createAgentSecurityRouter(config: AppConfig): Router {
       const now = Date.now();
       await withTransaction(config, async (connection) => {
         const [result] = await connection.execute<ResultSetHeader>(
-          "UPDATE project_login_ips SET is_delete = 1, updated_at = ? WHERE public_id = ? AND project_id = ? AND is_delete = 0",
-          [now, request.params.login_ip_id, agent.project_id]);
+          "UPDATE agent_login_ips SET is_delete = 1, updated_at = ? WHERE public_id = ? AND agent_id = ? AND is_delete = 0",
+          [now, request.params.login_ip_id, agent.id]);
         if (result.affectedRows !== 1) throw new AppError(404, "login_ip_not_found", "This IP address is no longer in the list.");
         await writeAudit(connection, request.auth!.userInternalId, agent.project_id, "security.login_ip.delete", "login_ip",
           request.params.login_ip_id, {}, now);

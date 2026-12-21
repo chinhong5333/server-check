@@ -181,7 +181,7 @@ export function AgentHeartbeatSummary({ agent, help, notificationsMuted = false,
           title={summary.deadline === null ? undefined : t("Marked Overdue At: {0}", formatDateTime(summary.deadline))}>
           <span className="agent-heartbeat-summary__metric-icon" aria-hidden="true"><Clock3 /></span>
           <div>
-            <span className="agent-heartbeat-summary__metric-label">{summary.deadline === null ? t("Waiting For First Heartbeat") : summary.overdue ? t("Overdued") : t("Time Until Marked Overdue")}</span>
+            <span className="agent-heartbeat-summary__metric-label">{summary.deadline === null ? t("Waiting For First Heartbeat") : summary.overdue ? t("Overdue By") : t("Time Until Marked Overdue")}</span>
             {summary.timing !== null ? <strong className="agent-heartbeat-summary__metric-value agent-heartbeat-summary__metric-value--timer" role="timer" aria-live="off">{summary.timing}</strong> : (
               <strong className="agent-heartbeat-summary__metric-value">{t("Awaiting Data")}</strong>
             )}

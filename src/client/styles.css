@@ -4734,6 +4734,8 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .agent-reading__ring strong { color: var(--color-ink); font-size: calc(var(--ring-size) * 0.22); font-weight: 800; font-variant-numeric: tabular-nums; }
 .agent-reading__ring small { margin-block-start: 0.125rem; color: var(--color-muted); font-size: max(0.5625rem, calc(var(--ring-size) * 0.11)); font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .agent-reading__ring--overdue :is(strong, small) { color: var(--color-error); }
+/* Six or more characters ("+12:35", "+2d 17h") are set smaller to stay inside the circle. */
+.agent-reading__ring strong[data-long] { font-size: calc(var(--ring-size) * 0.16); letter-spacing: -0.01em; white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) {
   .agent-reading__segments > i { transition: background-color var(--dur-short) var(--ease-out); }
   .agent-reading__ring :is(.agent-reading__ring-stop, .agent-reading__ring-disc, .agent-reading__ring-knob) { transition: stop-color var(--dur-short) var(--ease-out), fill var(--dur-short) var(--ease-out), stroke var(--dur-short) var(--ease-out); }

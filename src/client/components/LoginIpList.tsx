@@ -1,4 +1,4 @@
-import { BellRing, CheckCheck, ChevronDown, ChevronRight, Clock3, ChevronUp, CircleCheck, CircleHelp, CircleX, ExternalLink, Globe, LogIn, Pencil, Plus, Search, Server, ShieldCheck, ShieldX, Trash2, User, UserCheck, X, type LucideIcon } from "lucide-react";
+import { BellRing, CheckCheck, ChevronDown, ChevronRight, Clock3, ChevronUp, CircleCheck, CircleHelp, CircleX, ExternalLink, LogIn, Pencil, Plus, Search, Server, ShieldCheck, ShieldX, Trash2, User, UserCheck, X, type LucideIcon } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createLoginIpBodySchema, isUnreviewedLoginIp, LOGIN_IP_LABEL_MAX, type AgentSecurityResponse, type LoginIp, type LoginIpDecision } from "../../shared/security";
 import { apiFetch } from "../api";
@@ -89,7 +89,6 @@ function describe(entry: LoginIp): string {
   if (entry.source === "history" && entry.reviewed_at === null) parts.push(t("From Server Logs, Not Reviewed"));
   if (entry.label) parts.push(entry.label);
   if (entry.last_user) parts.push(entry.last_user);
-  if (entry.last_server_name) parts.push(entry.last_server_name);
   if (entry.login_count > 0) parts.push(entry.login_count === 1 ? t("1 Login") : t("{0} Logins", entry.login_count));
   if (entry.last_seen_at) parts.push(t("Last Seen {0}", formatDateTime(entry.last_seen_at)));
   else if (entry.source === "manual") parts.push(t("Added By Hand"));
@@ -123,12 +122,14 @@ const IP_DATA_SOURCES = [["IPLocate.io", "https://www.iplocate.io"], ["DB-IP", "
   ["ip-location-db", "https://github.com/sapics/ip-location-db"]] as const;
 
 /**
- * SSH Logins panel: the check's status and last login, then the login IPs shared by every server in the project.
+ * SSH Logins panel: the check's status and last login, then this server's login IPs. Every server keeps its own list.
  * Every IP that is not acknowledged is listed under Detected IPs with Acknowledge; an acknowledged IP stops raising alerts
  * and its open alert closes. Acknowledged IPs are listed below. Each list has a column header so the Action buttons read as clickable.
  */
-export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged, status: check, lastLogin, offBar, help }: {
+export function LoginIpList({ agentId, loginIps, learnedAt, reporting = true, canManage, onChanged, status: check, lastLogin, offBar, help }: {
   agentId: string; loginIps: LoginIp[]; learnedAt: number | null; canManage: boolean; onChanged: () => void;
+  /** False while the agent is older than 1.6.0 and sends no security report, so it cannot learn its SSH logs yet. */
+  reporting?: boolean;
   status: { label: string; tone: string; Icon: LucideIcon }; lastLogin: LastLogin | null;
   /** Shown under the header while SSH Logins is turned off for this agent. */
   offBar?: ReactNode;
@@ -326,9 +327,9 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
     <div className="section-heading"><h2 id={`login-ip-remove-title-${agentId}`}>{t("Remove IP Address")}</h2></div>
     {removing ? <div className="form-grid">
       <div id={`login-ip-remove-description-${agentId}`} className="confirm-step__message field--wide">
-        <p className="confirm-step__lead">{t("Remove {0} from this project's IP list?", removing.entry.ip_address)}</p>
+        <p className="confirm-step__lead">{t("Remove {0} from this server's IP list?", removing.entry.ip_address)}</p>
         <ul className="confirm-step__points">
-          <li><Globe aria-hidden="true" />{t("Applies to every server in this project.")}</li>
+          <li><Server aria-hidden="true" />{t("Applies to this server only.")}</li>
           <li><BellRing aria-hidden="true" />{t("Its next SSH login adds it back as a new IP and raises an alert.")}</li>
         </ul>
       </div>
@@ -391,7 +392,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
     </header>
     {offBar}
     <div className="agent-security__ips-body">
-      {learnedAt === null && !offBar ? <p className="field__help">{t("Learning the IPs already in this server's SSH logs. This takes one or two agent runs.")}</p> : null}
+      {reporting && learnedAt === null && !offBar ? <p className="field__help">{t("Learning the IPs already in this server's SSH logs. This takes one or two agent runs.")}</p> : null}
       {lastLogin ? <LastLoginStrip login={lastLogin} entry={loginIps.find((entry) => comparableIp(entry.ip_address) === comparableIp(lastLogin.ip)) ?? null} /> : null}
 
       {error && !adding && sheet === null ? <p role="alert" className="field__help--error">{error}</p> : null}
@@ -449,7 +450,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, canManage, onChanged
       <div className="section-heading"><div><h2 id={`login-ip-dialog-title-${agentId}`}>{t("Add IP Manually")}</h2></div>
         <button type="button" className="icon-button" aria-label={t("Close Add IP Manually")} disabled={busy} onClick={closeForm}><X aria-hidden="true" /></button></div>
       <form className="form-grid" onSubmit={(event) => void add(event)}>
-        <p className="field--wide" id={`login-ip-dialog-description-${agentId}`}>{t("Applies to every server in this project. An acknowledged IP never raises a login alert; an unsafe IP alerts on every login.")}</p>
+        <p className="field--wide" id={`login-ip-dialog-description-${agentId}`}>{t("Applies to this server only. An acknowledged IP never raises a login alert; an unsafe IP alerts on every login.")}</p>
         <div className="field field--wide"><label htmlFor={`login-ip-${agentId}`}>{t("IP Address")}</label>
           <input id={`login-ip-${agentId}`} data-dialog-initial-focus inputMode="text" autoComplete="off" spellCheck={false} maxLength={45} required disabled={busy}
             aria-invalid={error ? true : undefined} aria-describedby={error ? `login-ip-error-${agentId}` : undefined}

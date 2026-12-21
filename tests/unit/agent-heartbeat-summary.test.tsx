@@ -33,7 +33,7 @@ describe("Merged heartbeat summary", () => {
     expect(screen.getByText("Critical")).toBeInTheDocument();
     expect(screen.queryByText("Healthy")).not.toBeInTheDocument();
     expect(screen.getByText("Heartbeat Overdue")).toBeInTheDocument();
-    expect(screen.getByText("Overdued")).toBeInTheDocument();
+    expect(screen.getByText("Overdue By")).toBeInTheDocument();
     expect(screen.getByRole("timer")).toHaveTextContent("17 Minutes 30 Seconds");
   });
   it("shows last reported OS uptime and never advances it while the sample becomes stale", () => {

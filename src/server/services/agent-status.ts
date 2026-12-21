@@ -13,7 +13,7 @@ const OPEN_SECURITY_ALERTS = `FROM incidents security_alert WHERE security_alert
 /** The same conditions as loginView in AgentSecurity.tsx: the check is on, the logs are learned and an IP is not marked safe. */
 export const UNSAFE_IPS_SQL = `(a.last_security_at IS NOT NULL AND JSON_EXTRACT(a.security_state_json, '$.login_history_at') > 0
   AND NOT COALESCE(JSON_CONTAINS(a.security_checks_json, 'false', '$.ssh_logins'), 0)
-  AND EXISTS (SELECT 1 FROM project_login_ips login_ip WHERE login_ip.project_id = a.project_id AND login_ip.is_delete = 0 AND login_ip.status <> 'safe'))`;
+  AND EXISTS (SELECT 1 FROM agent_login_ips login_ip WHERE login_ip.agent_id = a.id AND login_ip.is_delete = 0 AND login_ip.status <> 'safe'))`;
 
 export const AGENT_STATUS_SQL = `CASE WHEN a.status <> 'critical' AND EXISTS (SELECT 1 ${OPEN_SECURITY_ALERTS}) THEN 'security_alert'
   WHEN a.status = 'healthy' AND ${UNSAFE_IPS_SQL} THEN 'warning' ELSE a.status END`;

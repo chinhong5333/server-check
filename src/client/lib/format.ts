@@ -34,6 +34,11 @@ export function formatShortDate(value: number, now = Date.now()): string {
 }
 
 /** Reported OS uptime in its two largest short units (56d 3h), or days only after a year (400d), so it stays on one line in an agent row. */
+/** The two largest units of a duration in short form, such as "2d 17h" or "1h 5m"; used where only a few characters fit. */
+export function shortDurationText(seconds: number): string {
+  return formatServerUptime(Math.max(0, Math.floor(seconds)), (value, unit) => t(SHORT_DURATION_LABELS[unit], value), t("Not Available"), 2);
+}
+
 export function serverUptimeShortText(seconds: number | null | undefined): string {
   return formatServerUptime(seconds, (value, unit) => t(SHORT_DURATION_LABELS[unit], value), t("Not Available"),
     seconds != null && seconds >= 365 * 86_400 ? 1 : 2);

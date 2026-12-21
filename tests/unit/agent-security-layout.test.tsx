@@ -24,7 +24,7 @@ const security: AgentSecurityResponse = {
     details: { ips: ["198.51.100.7"] }, opened_at: now, updated_at: now }],
   login_history_learned_at: now,
   login_ips: [{ id: "ip1", ip_address: "198.51.100.7", country_code: "MY", known_source: null, status: "new", source: "login", label: "", login_count: 1, last_user: "root",
-    last_server_name: null, first_seen_at: now, last_seen_at: now, reviewed_at: null }],
+    first_seen_at: now, last_seen_at: now, reviewed_at: null }],
   checks: { ssh_logins: true, watched_files: true, listening_ports: true, cloud_assist: true, agent_self_check: true },
   awaiting_checks: []
 };
@@ -239,6 +239,15 @@ describe("SSH login IP list", () => {
     rerender(view(false));
     expect(screen.queryByRole("button", { name: /Edit Source/ })).not.toBeInTheDocument();
     expect(screen.getByText("Office VPN")).toBeInTheDocument();
+  });
+
+  it("says it is learning the SSH logs only while the agent can report them", () => {
+    const view = (reporting: boolean) => <ToastProvider><LoginIpList agentId={agentId} loginIps={[]} learnedAt={null} reporting={reporting} canManage
+      onChanged={() => undefined} status={{ label: "Awaiting Data", tone: "new", Icon: () => null }} lastLogin={null} /></ToastProvider>;
+    const { rerender } = render(view(true));
+    expect(screen.getByText(/^Learning the IPs already in this server/)).toBeInTheDocument();
+    rerender(view(false));
+    expect(screen.queryByText(/^Learning the IPs/)).not.toBeInTheDocument();
   });
 
   it("shows a dash when the country is not known, with the full words on hover", () => {
