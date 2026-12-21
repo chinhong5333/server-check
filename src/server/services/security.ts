@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import { randomUUID } from "node:crypto";
 import {
-  DEFAULT_SECURITY_CHECKS, isQuietLoginIpStatus, isUnreviewedLoginIp, SECURITY_EVENT_CHECK, type IntegrityStatus, type LoginIpStatus,
+  DEFAULT_SECURITY_CHECKS, isQuietLoginIpStatus, isUnreviewedLoginIp, portProgramLabel, SECURITY_EVENT_CHECK, type IntegrityStatus, type LoginIpStatus,
   type SecurityCheckKey, type SecurityChecks, type SecurityEventType, type SecurityReport
 } from "../../shared/security.js";
 import { readSecurityChecks } from "./check-configuration.js";
@@ -232,7 +232,7 @@ function dropOffChecks(report: SecurityReport, checks: SecurityChecks): Security
     ...report,
     ...(checks.cloud_assist ? {} : { cloud_assist: { installed: false, task_ids: [], script_line_count: 0 } }),
     ...(checks.ssh_logins ? {} : { logins: [], login_history: null }),
-    ...(checks.listening_ports ? {} : { listening_ports: [] }),
+    ...(checks.listening_ports ? {} : { listening_ports: [], port_processes: [] }),
     ...(checks.watched_files ? {} : { watched_files: { scanned_at: null, files: [] } })
   };
 }
@@ -432,7 +432,12 @@ export function evaluateSecurityReport(previous: SecurityState, received: Securi
   // 3. Open ports.
   const opened = checkPorts(state, report.listening_ports);
   if (opened.length) {
-    events.push({ type: "listening_ports_changed", probableCause: `New port open to the network: ${opened.join(", ")}`, details: { ports_added: opened } });
+    // Program names (agent 1.7.0+) are a hint only: they never decide whether a port alerts.
+    const programs: Record<string, string> = {};
+    for (const entry of report.port_processes ?? []) if (opened.includes(entry.listener)) programs[entry.listener] = portProgramLabel(entry);
+    const named = opened.map((address) => programs[address] ? `${address} (${programs[address]})` : address);
+    events.push({ type: "listening_ports_changed", probableCause: `New port open to the network: ${named.join(", ")}`,
+      details: { ports_added: opened, ...(Object.keys(programs).length ? { port_programs: programs } : {}) } });
   }
 
   // 5. Watched files.

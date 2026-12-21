@@ -251,7 +251,7 @@ function securityCards(data: AgentSecurityResponse): Card[] {
         : ftpOpen ? warn(t("FTP Open")) : ok(t("No Changes")),
       metric: { value: String(report.listening_ports.length), label: t("Listening Ports") },
       detail: <>{t("FTP Port 21")} <span className={ftpOpen ? "agent-security__detail-bad" : undefined}>{ftpOpen ? t("Open") : t("Closed")}</span></>,
-      action: report.listening_ports.length ? <ListeningPortsButton listeners={report.listening_ports} checkedAt={report.received_at} /> : undefined
+      action: report.listening_ports.length ? <ListeningPortsButton listeners={report.listening_ports} processes={report.port_processes} checkedAt={report.received_at} /> : undefined
     },
     integrity
   ];

@@ -209,7 +209,9 @@ function alertLines(type: string, details: Record<string, unknown>, context: Tel
     }
     case "listening_ports_changed": {
       const added = strings(details.ports_added), removed = strings(details.ports_removed);
-      if (added.length) lines.push(kv("New Ports", added.join(", ")));
+      const programs = details.port_programs && typeof details.port_programs === "object" ? details.port_programs as Record<string, unknown> : {};
+      const named = added.map((address) => typeof programs[address] === "string" ? `${address} · ${programs[address] as string}` : address);
+      if (added.length) lines.push(kv("New Ports", named.join(", ")));
       if (removed.length) lines.push(kv("Closed Ports", removed.join(", ")));
       lines.push("A port that was never open before can now be reached from the network. If nobody on your team opened it, it can be a backdoor.");
       observed(); break;

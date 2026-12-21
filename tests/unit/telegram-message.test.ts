@@ -51,4 +51,10 @@ describe("Telegram message text", () => {
     expect(text).not.toContain("Free Space");
     expect(text).not.toContain("Observed");
   });
+
+  it("names the program behind a new port, and leaves ports without one as they are", () => {
+    const text = telegramText({ ...base, severity: "critical", incident_type: "listening_ports_changed", observed_at: at(1, 32),
+      details: { ports_added: ["*:7001", "0.0.0.0:4444"], port_programs: { "*:7001": "PM2 (o2ramp-api)" } } }, at(1, 33));
+    expect(text).toContain("New Ports: <b>*:7001 · PM2 (o2ramp-api), 0.0.0.0:4444</b>");
+  });
 });

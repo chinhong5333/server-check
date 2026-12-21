@@ -6,9 +6,10 @@ import type { PoolConnection } from "mysql2/promise";
 import { describe, expect, it } from "vitest";
 import { telemetryPayloadSchema } from "../../src/shared/contracts.js";
 import {
-  acknowledgeIncidentBodySchema, DEFAULT_SECURITY_CHECKS, updateLoginIpBodySchema, type LoginIpStatus, type SecurityChecks, type SecurityReport
+  acknowledgeIncidentBodySchema, DEFAULT_SECURITY_CHECKS, portProgramLabel, securityReportSchema, updateLoginIpBodySchema, type LoginIpStatus, type SecurityChecks, type SecurityReport
 } from "../../src/shared/security.js";
 import { generateAgentScript } from "../../src/server/services/agent-script.js";
+import { SECURITY_COLLECT_SH } from "../../src/server/services/agent-security-script.js";
 import {
   acceptCurrentScript, awaitingChecks, compareWatchedFiles, CONFIRM_REPORTS, evaluateSecurityReport, processSecurityReport, readSecurityState, scriptBodyForIntegrity,
   type SecurityEvaluation, type SecurityState
@@ -142,6 +143,16 @@ describe("security report rules", () => {
     expect(repeat(full, report({ cloud_assist: { installed: true, task_ids: ids(101), script_line_count: 61 } }), 1).events).toHaveLength(1);
   });
 
+  it("names the program behind a new port in the alert, without letting a program change raise one", () => {
+    const open = ["0.0.0.0:22", "0.0.0.0:443", "*:7001"];
+    const named = (pm2_app: string | null) => report({ listening_ports: open, port_processes: [
+      { listener: "*:7001", process: "PM2", pm2_app }, { listener: "0.0.0.0:22", process: "sshd", pm2_app: null }] });
+    const { events, state } = repeat(baseline(), named("o2ramp-api"));
+    expect(events).toEqual([{ type: "listening_ports_changed", probableCause: "New port open to the network: *:7001 (PM2 (o2ramp-api))",
+      details: { ports_added: ["*:7001"], port_programs: { "*:7001": "PM2 (o2ramp-api)" } } }]);
+    expect(repeat(state, named("other-app")).events).toEqual([]);
+  });
+
   it("alerts once on a new network port that stays open, and never on restarts, local-only or short-lived ports", () => {
     const base = ["0.0.0.0:22", "0.0.0.0:443"], open = [...base, "0.0.0.0:4444", "[::]:4444"];
     const { events, state } = repeat(baseline(), report({ listening_ports: open }), CONFIRM_REPORTS + 2);
@@ -200,7 +211,7 @@ describe("security report rules", () => {
       const { last, events, ips } = run(baseline(), changed(NOW - 1000), SHARED_OFF, NOW);
       expect(events).toEqual([]);
       expect(ips).toEqual([]);
-      expect(last.report).toEqual({ ...changed(NOW - 1000), logins: [], login_history: null, listening_ports: [],
+      expect(last.report).toEqual({ ...changed(NOW - 1000), logins: [], login_history: null, listening_ports: [], port_processes: [],
         cloud_assist: { installed: false, task_ids: [], script_line_count: 0 }, watched_files: { scanned_at: null, files: [] } });
       expect(last.state).toMatchObject({ listening_ports: null, known_ports: null, pending_ports: {}, watched_files: null, missing_files: {},
         cloud_assist_seen: [], cloud_assist_lines: null, integrity_status: "verified" });
@@ -364,7 +375,7 @@ describe.runIf(shell)("generated agent security report", () => {
         child.on("close", () => resolve(output));
       });
       const payload = telemetryPayloadSchema.parse(JSON.parse(stdout.trim().split("\n").at(-1)!));
-      expect(payload.agent_version).toBe("1.6.0");
+      expect(payload.agent_version).toBe("1.7.0");
       expect(payload.security?.integrity?.script_sha256).toBe(sha256(scriptBodyForIntegrity(script)));
       expect(payload.security?.login_history).toBeNull();
       expect(payload.security?.watched_files.files).toBeInstanceOf(Array);
@@ -373,6 +384,39 @@ describe.runIf(shell)("generated agent security report", () => {
       rmSync(folder, { recursive: true, force: true });
     }
   }, 60_000);
+
+  it("dates a year-less syslog login that lands in the future as last year, as when a Dec 31 login is read on Jan 1", async () => {
+    const helpers = SECURITY_COLLECT_SH.slice(SECURITY_COLLECT_SH.indexOf("TAB="), SECURITY_COLLECT_SH.indexOf("# 3a."));
+    const stamp = (day: Date) => `${day.toLocaleString("en-US", { month: "short" })} ${String(day.getDate()).padStart(2, " ")} 10:00:00`;
+    // Syslog stamps have no year, so date reads them as this year; more than a day ahead means last year.
+    const expected = (day: Date) => {
+      const thisYear = new Date(new Date().getFullYear(), day.getMonth(), day.getDate(), 10);
+      if (thisYear.getTime() > Date.now() + 86_400_000) thisYear.setFullYear(thisYear.getFullYear() - 1);
+      return String(thisYear.getTime() / 1000);
+    };
+    const ahead = new Date(Date.now() + 3 * 86_400_000), behind = new Date(Date.now() - 3 * 86_400_000);
+    const stdout = await new Promise<string>((resolve, reject) => {
+      const child = spawn(shell!, ["-c", `${helpers}\nlogin_seconds text "${stamp(ahead)}"; echo; login_seconds text "${stamp(behind)}"; echo; login_seconds unix 1797796800.123`],
+        { stdio: ["ignore", "pipe", "pipe"] });
+      let output = "";
+      child.stdout.setEncoding("utf8").on("data", (chunk) => (output += chunk));
+      child.on("error", reject);
+      child.on("close", () => resolve(output));
+    });
+    expect(stdout.trim().split("\n")).toEqual([expected(ahead), expected(behind), "1797796800"]);
+  }, 30_000);
+});
+
+describe("port programs", () => {
+  it("labels PM2 apps by name, accepts reports from older agents, and rejects unsafe names", () => {
+    expect(portProgramLabel({ process: "PM2", pm2_app: "o2ramp-api" })).toBe("PM2 (o2ramp-api)");
+    expect(portProgramLabel({ process: "PM2", pm2_app: null })).toBe("PM2");
+    expect(portProgramLabel({ process: "nginx", pm2_app: null })).toBe("nginx");
+    expect(securityReportSchema.safeParse(report()).success).toBe(true);
+    const entry = (process: string, pm2_app: string | null) => report({ port_processes: [{ listener: "*:7001", process, pm2_app }] });
+    expect(securityReportSchema.safeParse(entry("docker-proxy", null)).success).toBe(true);
+    for (const bad of [entry('nginx"', null), entry("PM2", "app name"), entry("", null)]) expect(securityReportSchema.safeParse(bad).success).toBe(false);
+  });
 });
 
 describe("login IP source input", () => {

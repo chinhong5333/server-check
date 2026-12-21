@@ -44,7 +44,10 @@ describe("agent script generator", () => {
       script.indexOf('APACHE_STATUS="$SERVICE_STATE"')
     );
     expect(script).not.toContain("APACHE_SERVICE_NAME='apache2'");
-    expect(script).toContain("Authorization: Bearer $AGENT_CREDENTIAL");
+    // The credential reaches curl through a private config file, never its command line, which any local user can read.
+    expect(script).toContain("printf 'header = \"Authorization: Bearer %s\"\\n' \"$AGENT_CREDENTIAL\" > \"$CURL_CONFIG\"");
+    expect(script).toContain('curl --config "$CURL_CONFIG"');
+    expect(script).not.toMatch(/curl [^\n]*\$AGENT_CREDENTIAL/);
     // 1.5.0: every check always runs; the central server applies the on/off settings.
     expect(script).not.toContain("CHECK_");
     expect(script).toContain('if [ -n "$HEALTH_API_URL" ]; then');

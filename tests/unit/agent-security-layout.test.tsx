@@ -161,6 +161,19 @@ describe("Listening Ports", () => {
   });
 });
 
+describe("Listening Ports programs", () => {
+  it("shows the PM2 app or program behind a port, and the well-known service when the agent did not say", async () => {
+    const report = { ...security.report!, listening_ports: ["0.0.0.0:22", "*:7001", "0.0.0.0:80"],
+      port_processes: [{ listener: "*:7001", process: "PM2", pm2_app: "o2ramp-api" }, { listener: "0.0.0.0:80", process: "nginx", pm2_app: null }] };
+    apiFetch.mockResolvedValue({ ...security, report });
+    render(<ToastProvider><AgentSecurity agentId={agentId} canManage /></ToastProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "View Ports" }));
+    const rows = within(screen.getByRole("dialog", { name: "Listening Ports" })).getAllByRole("row").slice(1);
+    expect(rows.map((row) => within(row).getAllByRole("cell")[3]!.textContent)).toEqual(["SSH", "nginx", "PM2 (o2ramp-api)"]);
+    expect(within(rows[2]!).getByTitle("PM2 (o2ramp-api)")).toBeInTheDocument();
+  });
+});
+
 describe("SSH login IP list", () => {
   it("counts IPs from the server's logs as Unknown until someone decides, and shows a dash for no source", async () => {
     const historyIp = { ...security.login_ips[0]!, id: "ip2", ip_address: "192.0.2.10", status: "unsafe" as const, source: "history" as const };

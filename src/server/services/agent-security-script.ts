@@ -1,13 +1,13 @@
 /**
- * Shell fragments for the agent 1.6.0 security report. They are POSIX sh, written without `${` or backticks so they
- * can live in String.raw templates. Every collector is read-only and sends hashes, counts, IDs, IPs and paths only:
+ * Shell fragments for the agent security report (1.6.0, program names since 1.7.0). They are POSIX sh, written without `${` or backticks so they
+ * can live in String.raw templates. Every collector is read-only and sends hashes, counts, IDs, IPs, paths and program names only:
  * file contents, script text and command output never leave the server. Nothing is installed or changed on the server
  * apart from the agent's own state folder.
  */
 
 /** Helpers and the persistent state folder. Runs after the lock is taken. */
 export const SECURITY_SETUP_SH = String.raw`
-# ---- Security monitoring (agent 1.6.0) ----
+# ---- Security monitoring (agent 1.6.0 and newer) ----
 SCRIPT_FILE=''
 if [ -f "$0" ] && [ -r "$0" ]; then
   case "$0" in /*) SCRIPT_FILE="$0" ;; *) SCRIPT_FILE="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/$(basename "$0")" ;; esac
@@ -49,7 +49,7 @@ secret_files() {
 
 /** Collects the security report into SECURITY_JSON. Runs just before the payload is assembled. */
 export const SECURITY_COLLECT_SH = String.raw`
-# 6. Agent self-check: hash this file without its credential line, plus the server's one-time challenge.
+# 1. Agent self-check: hash this file without its credential line, plus the server's one-time challenge.
 INTEGRITY_JSON='null'
 if [ -n "$SCRIPT_FILE" ] && command -v sha256sum >/dev/null 2>&1; then
   SCRIPT_SHA="$(grep -v '^AGENT_CREDENTIAL=' "$SCRIPT_FILE" | tr -d '\r' | sha256sum | cut -c1-64)"
@@ -61,7 +61,7 @@ if [ -n "$SCRIPT_FILE" ] && command -v sha256sum >/dev/null 2>&1; then
   INTEGRITY_JSON="{\"script_sha256\":\"$SCRIPT_SHA\",\"challenge_response\":$CHALLENGE_JSON}"
 fi
 
-# 1. Cloud Assistant: task IDs and a count of script lines. Script text is never read past the match.
+# 2. Cloud Assistant: task IDs and a count of script lines. Script text is never read past the match.
 CA_INSTALLED='false'; CA_TASK_IDS=''; CA_LINES='0'
 if [ -d /usr/local/share/aliyun-assist ]; then
   CA_INSTALLED='true'
@@ -74,7 +74,32 @@ if [ -d /usr/local/share/aliyun-assist ]; then
 fi
 case "$CA_LINES" in ''|*[!0-9]*) CA_LINES='0' ;; esac
 
-# 2. Successful SSH logins: time, IP, user and method only.
+# 3. SSH logins. Both parts below read sshd "Accepted" lines with these helpers, so recent logins and the history agree.
+TAB="$(printf '\t')"
+NOW_S="$(date +%s)"; NOW_YEAR="$(date +%Y)"
+# Time stamp, method, user and IP of each Accepted line, tab-separated. $1 is text (log files) or unix (journal).
+accepted_fields() {
+  awk -v mode="$1" '{ for (i = 1; i <= NF; i++) if ($i == "Accepted") break
+    if (i + 5 > NF || length($(i + 3)) > 64 || length($(i + 5)) > 45) next
+    if (mode == "unix" || $1 ~ /^[0-9][0-9][0-9][0-9]-/) stamp = $1; else stamp = $1 " " $2 " " $3
+    printf "%s\t%s\t%s\t%s\n", stamp, $(i + 1), $(i + 3), $(i + 5) }'
+}
+# Seconds since 1970 for time stamp $2 in mode $1, or nothing when it cannot be read. Classic syslog stamps have no year:
+# date reads them as this year, so one more than a day ahead is from last year (a Dec 31 login read on Jan 1).
+login_seconds() {
+  if [ "$1" = 'unix' ]; then printf '%s' "$2" | cut -d. -f1; return; fi
+  s="$(date -d "$2" +%s 2>/dev/null)"
+  case "$s" in ''|*[!0-9]*) return ;; esac
+  if [ "$s" -gt "$((NOW_S + 86400))" ]; then s="$(date -d "$2 $((NOW_YEAR - 1))" +%s 2>/dev/null)"; fi
+  printf '%s' "$s"
+}
+# Succeeds when the IP and user hold only characters that are safe in JSON as they are.
+safe_login() {
+  case "$1" in ''|*[!0-9A-Fa-f:.]*) return 1 ;; esac
+  case "$2" in ''|*[!A-Za-z0-9._@-]*) return 1 ;; esac
+}
+
+# 3a. Recent successful SSH logins: time, IP, user and method only.
 LOGIN_LINES=''; LOGIN_MODE='text'
 for LOGIN_FILE in /var/log/auth.log /var/log/secure; do
   if [ -r "$LOGIN_FILE" ]; then LOGIN_LINES="$(tail -n 5000 "$LOGIN_FILE" 2>/dev/null | grep 'sshd.*Accepted ' | tail -n 20)"; break; fi
@@ -83,24 +108,17 @@ if [ -z "$LOGIN_LINES" ] && command -v journalctl >/dev/null 2>&1; then
   LOGIN_MODE='unix'
   LOGIN_LINES="$(journalctl -t sshd -t sshd-session --since '-15min' -o short-unix --no-pager 2>/dev/null | grep 'Accepted ' | tail -n 20)"
 fi
-TAB="$(printf '\t')"
-LOGINS_JSON="$(printf '%s\n' "$LOGIN_LINES" | awk -v mode="$LOGIN_MODE" '
-  { for (i = 1; i <= NF; i++) if ($i == "Accepted") break
-    if (i + 5 > NF || length($(i + 3)) > 64 || length($(i + 5)) > 45) next
-    if (mode == "unix" || $1 ~ /^[0-9][0-9][0-9][0-9]-/) stamp = $1; else stamp = $1 " " $2 " " $3
-    printf "%s\t%s\t%s\t%s\n", stamp, $(i + 1), $(i + 3), $(i + 5) }' | while IFS="$TAB" read -r stamp method user ip; do
-  if [ "$LOGIN_MODE" = 'unix' ]; then seconds="$(printf '%s' "$stamp" | cut -d. -f1)"; else seconds="$(date -d "$stamp" +%s 2>/dev/null)"; fi
+LOGINS_JSON="$(printf '%s\n' "$LOGIN_LINES" | accepted_fields "$LOGIN_MODE" | while IFS="$TAB" read -r stamp method user ip; do
+  seconds="$(login_seconds "$LOGIN_MODE" "$stamp")"
   case "$seconds" in ''|*[!0-9]*) continue ;; esac
-  case "$ip" in ''|*[!0-9A-Fa-f:.]*) continue ;; esac
   case "$method" in ''|*[!a-z-]*) continue ;; esac
-  case "$user" in ''|*[!A-Za-z0-9._@-]*) continue ;; esac
+  safe_login "$ip" "$user" || continue
   printf '{"at":%s000,"ip":"%s","user":"%s","method":"%s"}\n' "$seconds" "$ip" "$user" "$method"
 done | json_list)"
 
-# 2b. Existing SSH log history, sent once when the server asks: one row per IP with count, last user and first/last time.
+# 3b. Existing SSH log history, sent once when the server asks: one row per IP with count, last user and first/last time.
 LOGIN_HISTORY_JSON='null'
 if [ -f "$STATE_DIR/send_login_history" ]; then
-  NOW_S="$(date +%s)"
   HISTORY_FILES=''
   # Oldest file first, so the last line seen for an IP is its newest login.
   for f in $(ls -1tr /var/log/auth.log* /var/log/secure* 2>/dev/null); do [ -r "$f" ] && HISTORY_FILES="$HISTORY_FILES $f"; done
@@ -112,41 +130,53 @@ if [ -f "$STATE_DIR/send_login_history" ]; then
       journalctl -t sshd -t sshd-session --since '-90d' -o short-unix --no-pager 2>/dev/null | grep 'Accepted '
     fi
   }
-  login_seconds() {
-    if [ "$HISTORY_MODE" = 'unix' ]; then printf '%s' "$1" | cut -d. -f1; return; fi
-    s="$(date -d "$1" +%s 2>/dev/null)"
-    case "$s" in ''|*[!0-9]*) return ;; esac
-    # Classic syslog stamps have no year, so a date in the future belongs to last year.
-    if [ "$s" -gt "$((NOW_S + 86400))" ]; then s="$((s - 31536000))"; fi
-    printf '%s' "$s"
-  }
-  LOGIN_HISTORY_JSON="[$(history_lines | awk -v mode="$HISTORY_MODE" '
-    { for (i = 1; i <= NF; i++) if ($i == "Accepted") break
-      if (i + 5 > NF || length($(i + 3)) > 64 || length($(i + 5)) > 45) next
-      if (mode == "unix" || $1 ~ /^[0-9][0-9][0-9][0-9]-/) stamp = $1; else stamp = $1 " " $2 " " $3
-      ip = $(i + 5)
-      if (!(ip in n)) first[ip] = stamp
-      n[ip]++; last[ip] = stamp; user[ip] = $(i + 3) }
+  LOGIN_HISTORY_JSON="[$(history_lines | accepted_fields "$HISTORY_MODE" | awk -F "$TAB" '
+    { ip = $4; if (!(ip in n)) first[ip] = $1; n[ip]++; last[ip] = $1; user[ip] = $3 }
     END { for (ip in n) printf "%s\t%s\t%s\t%s\t%s\n", n[ip], ip, user[ip], first[ip], last[ip] }' \
     | sort -t "$TAB" -k1,1nr | head -n 200 | while IFS="$TAB" read -r count ip user first last; do
       case "$count" in ''|*[!0-9]*) continue ;; esac
-      case "$ip" in ''|*[!0-9A-Fa-f:.]*) continue ;; esac
-      case "$user" in ''|*[!A-Za-z0-9._@-]*) continue ;; esac
-      first_s="$(login_seconds "$first")"; last_s="$(login_seconds "$last")"
+      safe_login "$ip" "$user" || continue
+      first_s="$(login_seconds "$HISTORY_MODE" "$first")"; last_s="$(login_seconds "$HISTORY_MODE" "$last")"
       case "$first_s" in ''|*[!0-9]*) continue ;; esac
       case "$last_s" in ''|*[!0-9]*) continue ;; esac
       printf '{"ip":"%s","user":"%s","count":%s,"first_at":%s000,"last_at":%s000}\n' "$ip" "$user" "$count" "$first_s" "$last_s"
     done | json_list)]"
 fi
 
-# 3. Listening ports.
-LISTEN_PORTS=''
-if command -v ss >/dev/null 2>&1; then LISTEN_PORTS="$(ss -ltn 2>/dev/null | awk 'NR > 1 { print $4 }')"
-elif command -v netstat >/dev/null 2>&1; then LISTEN_PORTS="$(netstat -ltn 2>/dev/null | awk 'NR > 2 { print $4 }')"; fi
-LISTEN_PORTS="$(printf '%s\n' "$LISTEN_PORTS" | grep -E '^[][0-9A-Za-z.:%*_-]{1,80}$' | sort -u | head -n 64)"
+# 4. Listening ports, read once for both the port list and the programs behind them. Without root, ss and netstat still
+# list every port; they only leave out the process part.
+LISTEN_LINES=''
+if command -v ss >/dev/null 2>&1; then LISTEN_LINES="$(ss -ltnp 2>/dev/null | awk 'NR > 1')"
+# netstat -p can add a "(Not all processes could be identified ...)" note, so only its tcp lines are kept.
+elif command -v netstat >/dev/null 2>&1; then LISTEN_LINES="$(netstat -ltnp 2>/dev/null | awk 'NR > 2 && $1 ~ /^tcp/')"; fi
+LISTEN_PORTS="$(printf '%s\n' "$LISTEN_LINES" | awk 'NF { print $4 }' | grep -E '^[][0-9A-Za-z.:%*_-]{1,80}$' | sort -u | head -n 64)"
 PORTS_JSON="$(printf '%s\n' "$LISTEN_PORTS" | awk 'NF { printf "\"%s\"\n", $0 }' | json_list)"
 
-# 5. Watched files: stat details only (inode, size, modified and changed times, permissions, owner). Contents are never opened.
+# 5. Program behind each listening address (agent 1.7.0): its process name, or the PM2 app name when PM2 runs it.
+# Root sees every process; other users see only their own. From a process environment only the pm_id and name lines
+# are read, inside this pipe: no other variable is kept or sent.
+# Address and process IDs per line: ss writes pid=123 for each process, netstat writes 123/name in column 7.
+port_pids() {
+  printf '%s\n' "$LISTEN_LINES" | awk 'NF { line = $0; pids = ""
+    while (match(line, /pid=[0-9]+/)) { pids = pids " " substr(line, RSTART + 4, RLENGTH - 4); line = substr(line, RSTART + RLENGTH) }
+    if (pids == "" && $7 ~ /^[0-9]+\//) { split($7, part, "/"); pids = " " part[1] }
+    if (pids != "") print $4 pids }'
+}
+PROCESSES_JSON="$(port_pids | awk '!seen[$1]++' | while read -r addr pids; do
+  printf '%s\n' "$LISTEN_PORTS" | grep -qxF "$addr" || continue
+  name=''; app=''
+  for pid in $pids; do
+    app="$(tr '\0' '\n' 2>/dev/null < "/proc/$pid/environ" | awk -F= '$1 == "pm_id" && $2 ~ /^[0-9]+$/ { pm = 1 } $1 == "name" { n = substr($0, 6) } END { if (pm) print (n == "" ? "-" : n) }')"
+    if [ -n "$app" ]; then name='PM2'; break; fi
+    [ -n "$name" ] || name="$(head -c 64 "/proc/$pid/comm" 2>/dev/null | tr -d '\n')"
+  done
+  case "$name" in 'PM2 '*) name='PM2' ;; esac
+  printf '%s' "$name" | grep -Eq '^[A-Za-z0-9._:@/+ -]{1,64}$' || continue
+  if printf '%s' "$app" | grep -Eq '^[A-Za-z0-9._:@/+-]{1,64}$' && [ "$app" != '-' ]; then APP_JSON="\"$app\""; else APP_JSON='null'; fi
+  printf '{"listener":"%s","process":"%s","pm2_app":%s}\n' "$addr" "$name" "$APP_JSON"
+done | head -n 64 | json_list)"
+
+# 6. Watched files: stat details only (inode, size, modified and changed times, permissions, owner). Contents are never opened.
 # System files are listed every run; the secret file search runs at most once an hour and its list is stat-ed every run.
 SECRET_LIST="$STATE_DIR/secret-files"
 if [ ! -f "$SECRET_LIST" ] || [ -n "$(find "$SECRET_LIST" -mmin +60 2>/dev/null)" ]; then
@@ -158,7 +188,7 @@ case "$SECRET_SCANNED_AT" in ''|*[!0-9]*) SECRET_SCANNED_AT='null' ;; *) SECRET_
 WATCHED_FILES_JSON="$( { system_files | stat_json system; printf '%s\n' "$SECRET_PATHS" | stat_json secret; } | json_list)"
 WATCHED_JSON="{\"scanned_at\":$SECRET_SCANNED_AT,\"files\":[$WATCHED_FILES_JSON]}"
 
-SECURITY_JSON="{\"integrity\":$INTEGRITY_JSON,\"cloud_assist\":{\"installed\":$CA_INSTALLED,\"task_ids\":[$CA_TASK_IDS],\"script_line_count\":$CA_LINES},\"logins\":[$LOGINS_JSON],\"login_history\":$LOGIN_HISTORY_JSON,\"listening_ports\":[$PORTS_JSON],\"watched_files\":$WATCHED_JSON}"
+SECURITY_JSON="{\"integrity\":$INTEGRITY_JSON,\"cloud_assist\":{\"installed\":$CA_INSTALLED,\"task_ids\":[$CA_TASK_IDS],\"script_line_count\":$CA_LINES},\"logins\":[$LOGINS_JSON],\"login_history\":$LOGIN_HISTORY_JSON,\"listening_ports\":[$PORTS_JSON],\"port_processes\":[$PROCESSES_JSON],\"watched_files\":$WATCHED_JSON}"
 `;
 
 /** Saves the challenge from the heartbeat response for the next run's integrity answer, and whether the server wants the login history. */

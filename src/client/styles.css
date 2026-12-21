@@ -5051,7 +5051,18 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 /* Scrolling frame for the Watched Files and Listening Ports tables; the sticky header stays put while a long list scrolls. */
 /* Listening Ports reuses the files table; the address, not the first column, takes the spare width. */
 .agent-security__files.agent-security__ports td:first-child { width: auto; max-width: none; min-width: 0; }
-.agent-security__files.agent-security__ports :is(th, td):nth-child(2) { width: 100%; }
+/* Address fits its text; Service takes the spare width, so long PM2 app names rarely need cutting. */
+.agent-security__files.agent-security__ports :is(th, td):nth-child(4) { width: 100%; }
+.agent-security__port-service { display: block; max-width: 20rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-security__port-under, .agent-security__port-under-label { display: none; }
+/* Phones: the Service column moves under the address, so the table fits without scrolling sideways. */
+@media (max-width: 39.999rem) {
+  .agent-security__files.agent-security__ports :is(th, td):nth-child(4) { display: none; }
+  .agent-security__files.agent-security__ports :is(th, td) { padding-inline: var(--space-xs); }
+  .agent-security__files.agent-security__ports td:nth-child(2) code { white-space: normal; overflow-wrap: anywhere; }
+  .agent-security__port-under-label { display: inline; }
+  .agent-security__port-under { display: block; margin-block-start: 0.125rem; color: var(--color-muted); font-size: 0.6875rem; white-space: normal; overflow-wrap: anywhere; }
+}
 /* Persistence help: compact toggle beside the card title; the modal lists the seven watched groups. */
 .agent-security__hint-toggle { flex: none; width: 1.75rem; height: 1.75rem; margin-inline-start: auto; border-radius: var(--radius-sm); color: var(--color-muted); }
 .agent-security__hint-toggle svg { width: 1rem; height: 1rem; }

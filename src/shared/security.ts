@@ -41,6 +41,15 @@ export const securityReportSchema = z.object({
   }).strict()).max(200).nullable(),
   listening_ports: z.array(z.string().min(1).max(80)).max(64),
   /**
+   * Program behind each listening address, from agent 1.7.0 (older agents leave it out). process is the program name,
+   * "PM2" when PM2 runs it; pm2_app is the PM2 app name. Addresses whose program the agent could not see are left out.
+   */
+  port_processes: z.array(z.object({
+    listener: z.string().min(1).max(80),
+    process: z.string().regex(/^[A-Za-z0-9._:@/+ -]{1,64}$/),
+    pm2_app: z.string().regex(/^[A-Za-z0-9._:@/+-]{1,64}$/).nullable()
+  }).strict()).max(64).optional(),
+  /**
    * Watched files with their stat details; the agent never opens them, it only reads inode, size, times, permissions and owner.
    * system: where backdoors live (SSH login keys, /etc/passwd, sudo rules, cron, systemd units, ld.so.preload), listed every run.
    * secret: .env, SSH private keys, cloud credentials and similar, found by a search that runs at most once an hour.
@@ -62,6 +71,12 @@ export const securityReportSchema = z.object({
   }).strict()
 }).strict();
 export type SecurityReport = z.infer<typeof securityReportSchema>;
+export type PortProcess = NonNullable<SecurityReport["port_processes"]>[number];
+
+/** Program name shown for a listening address: "PM2 (app-name)" for a PM2 app, otherwise the process name, such as nginx. */
+export function portProgramLabel(entry: Pick<PortProcess, "process" | "pm2_app">): string {
+  return entry.pm2_app ? `PM2 (${entry.pm2_app})` : entry.process;
+}
 
 /** Security events stay open until a person acknowledges them; they never close on their own. */
 export const SECURITY_EVENT_TYPES = [

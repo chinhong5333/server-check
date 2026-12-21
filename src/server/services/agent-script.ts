@@ -10,7 +10,7 @@ export interface AgentScriptInput {
   healthRequestTimeoutSeconds: number;
 }
 
-export const AGENT_VERSION = "1.6.0";
+export const AGENT_VERSION = "1.7.0";
 export const APACHE_AUTO_DETECT_LABEL = "auto-detect";
 
 export function shellSingleQuote(value: string): string {
@@ -318,7 +318,11 @@ export function generateAgentScript(input: AgentScriptInput): string {
     "fi",
     "",
     "RESPONSE_FILE=\"$LOCK_DIR/response.json\"",
-    "if ! printf '%s' \"$PAYLOAD\" | curl --silent --show-error --fail --max-time 20 --retry 2 --retry-delay 1 --request POST --header 'Content-Type: application/json' --header \"Authorization: Bearer $AGENT_CREDENTIAL\" --data-binary @- --output \"$RESPONSE_FILE\" \"$CENTRAL_API_URL\"; then",
+    "# The credential goes to curl in a private config file, never on its command line, where any local user could read it.",
+    "# printf is a shell builtin, so it starts no process either. The lock folder is private (umask 077) and removed on exit.",
+    "CURL_CONFIG=\"$LOCK_DIR/curl.config\"",
+    "printf 'header = \"Authorization: Bearer %s\"\\n' \"$AGENT_CREDENTIAL\" > \"$CURL_CONFIG\"",
+    "if ! printf '%s' \"$PAYLOAD\" | curl --config \"$CURL_CONFIG\" --silent --show-error --fail --max-time 20 --retry 2 --retry-delay 1 --request POST --header 'Content-Type: application/json' --data-binary @- --output \"$RESPONSE_FILE\" \"$CENTRAL_API_URL\"; then",
     "  printf '%s\\n' \"Server Check could not report to the central API.\" >&2",
     "  exit 1",
     "fi",
