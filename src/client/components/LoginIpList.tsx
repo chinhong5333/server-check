@@ -1,4 +1,4 @@
-import { BellRing, CheckCheck, ChevronDown, ChevronRight, Clock3, ChevronUp, CircleCheck, CircleHelp, CircleX, ExternalLink, LogIn, Pencil, Plus, Search, Server, ShieldCheck, ShieldX, Trash2, User, UserCheck, X, type LucideIcon } from "lucide-react";
+import { ArrowUpDown, BellRing, CheckCheck, ChevronDown, ChevronRight, Clock3, ChevronUp, CircleCheck, CircleHelp, CircleX, ExternalLink, LogIn, Pencil, Plus, Search, Server, ShieldCheck, ShieldX, Trash2, User, UserCheck, X, type LucideIcon } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createLoginIpBodySchema, isUnreviewedLoginIp, LOGIN_IP_LABEL_MAX, type AgentSecurityResponse, type LoginIp, type LoginIpDecision } from "../../shared/security";
 import { apiFetch } from "../api";
@@ -75,6 +75,44 @@ function summarize(entry: LoginIp): string {
 /** True when the search text is part of the IP, its country or its typed source. An empty search matches everything. */
 const matches = (entry: LoginIp, needle: string): boolean => !needle
   || [entry.ip_address, location(entry), entry.label].some((text) => text.toLowerCase().includes(needle));
+
+/** How the IP lists are ordered. last_login keeps the server's order: unsafe first, then the most recently seen. */
+type IpSort = "last_login" | "ip" | "logins" | "country" | "source";
+const SORT_OPTIONS: [IpSort, () => string][] = [["last_login", () => t("Last Login")], ["ip", () => t("IP Address")],
+  ["logins", () => t("Logins")], ["country", () => t("Country")], ["source", () => t("Source")]];
+
+/** Sort key that orders IPs by number: IPv4 first, then IPv6, each part padded so "10.0.0.2" comes before "10.0.0.10". */
+function ipSortKey(ip: string): string {
+  const lower = ip.toLowerCase();
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(lower)) return `4 ${lower.split(".").map((part) => part.padStart(3, "0")).join(".")}`;
+  const [head = "", tail = ""] = lower.split("::");
+  const front = head ? head.split(":") : [], back = tail ? tail.split(":") : [];
+  const parts = lower.includes("::") ? [...front, ...Array<string>(Math.max(0, 8 - front.length - back.length)).fill("0"), ...back] : front;
+  return `6 ${parts.map((part) => part.padStart(4, "0")).join(":")}`;
+}
+
+/** The text a Source sort compares: the typed source, else the match Server Check found; "" when neither. */
+const sourceText = (entry: LoginIp): string => entry.label || (entry.known_source ? SOURCE_VIEW[entry.known_source].label() : "");
+
+/** A sorted copy. IP, Country and Source run A to Z with blanks last; Logins runs most first. Ties keep the server's order. */
+function sortIps(entries: LoginIp[], sort: IpSort): LoginIp[] {
+  if (sort === "last_login") return entries;
+  const text = (left: string, right: string) => (left === "") !== (right === "") ? (left === "" ? 1 : -1) : left.localeCompare(right);
+  return [...entries].sort((left, right) => sort === "ip" ? text(ipSortKey(left.ip_address), ipSortKey(right.ip_address))
+    : sort === "logins" ? right.login_count - left.login_count
+    : sort === "country" ? text(left.country_code ? location(left) : "", right.country_code ? location(right) : "")
+    : text(sourceText(left), sourceText(right)));
+}
+
+/** Sort drop-down beside a search box; a native select, so the keyboard and phones work without extra code. */
+function SortSelect({ value, onChange }: { value: IpSort; onChange: (sort: IpSort) => void }) {
+  return <label className="agent-security__ip-sort" title={t("Sort IPs")}>
+    <ArrowUpDown aria-hidden="true" /><span className="visually-hidden">{t("Sort IPs")}</span>
+    <select value={value} onChange={(change) => onChange(change.target.value as IpSort)}>
+      {SORT_OPTIONS.map(([option, label]) => <option key={option} value={option}>{label()}</option>)}
+    </select>
+  </label>;
+}
 
 /** The IP with the searched part highlighted. */
 function IpText({ ip, needle }: { ip: string; needle: string }) {
@@ -161,6 +199,8 @@ export function LoginIpList({ agentId, loginIps, learnedAt, reporting = true, ca
   const [filter, setFilter] = useState("");
   const filterInput = useRef<HTMLInputElement>(null);
   const filterNeedle = filter.trim().toLowerCase();
+  /** One order for both lists and the phone screens. */
+  const [sort, setSort] = useState<IpSort>("last_login");
 
   const detected = loginIps.filter((entry) => entry.status !== "safe");
   const safe = loginIps.filter((entry) => entry.status === "safe");
@@ -258,7 +298,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, reporting = true, ca
   }
 
   function rows(group: "detected" | "safe", all: LoginIp[]) {
-    const entries = all.filter((entry) => matches(entry, filterNeedle));
+    const entries = sortIps(all.filter((entry) => matches(entry, filterNeedle)), sort);
     if (!entries.length) return <div className="agent-security__ip-empty agent-security__ip-empty--filtered">
       <div><strong>{t("No IPs Match {0}", filter.trim())}</strong>
         <p>{all.length === 1 ? t("1 IP is hidden by the search.") : t("{0} IPs are hidden by the search.", all.length)}</p></div></div>;
@@ -348,7 +388,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, reporting = true, ca
   }
   function closeSheet() { setSheet(null); setQuery(""); }
   const needle = query.trim().toLowerCase();
-  const sheetEntries = (sheet === "safe" ? safe : detected).filter((entry) => matches(entry, needle));
+  const sheetEntries = sortIps((sheet === "safe" ? safe : detected).filter((entry) => matches(entry, needle)), sort);
   const sheetEmpty = sheet === "safe"
     ? { title: t("No Acknowledged IPs Yet"), text: t("Acknowledge an IP and it appears here. An acknowledged IP never raises a login alert.") }
     : { title: loginIps.length ? t("All IPs Reviewed") : t("No SSH Logins Detected Yet"),
@@ -382,6 +422,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, reporting = true, ca
           {filter ? <button type="button" aria-label={t("Clear Search")} title={t("Clear Search")}
             onClick={() => { setFilter(""); filterInput.current?.focus(); }}><X aria-hidden="true" /></button> : null}
         </div> : null}
+        {loginIps.length ? <SortSelect value={sort} onChange={setSort} /> : null}
         <span className="visually-hidden" role="status">{filterNeedle
           ? t("{0} Of {1} IPs Match", loginIps.filter((entry) => matches(entry, filterNeedle)).length, loginIps.length) : ""}</span>
         {canManage ? <button ref={addButton} type="button" className="button button--secondary agent-security__ip-add"
@@ -435,6 +476,8 @@ export function LoginIpList({ agentId, loginIps, learnedAt, reporting = true, ca
           <input type="search" value={query} placeholder={t("Search IP Or Country")} autoComplete="off" spellCheck={false}
             onChange={(change) => setQuery(change.target.value)} />
         </label>
+        {/* Always beside the search box, even for one IP, so the screen looks the same whatever the count. */}
+        <SortSelect value={sort} onChange={setSort} />
       </div>
       {error ? <p role="alert" className="field__help--error">{error}</p> : null}
       <div className="watched-files__scroll">

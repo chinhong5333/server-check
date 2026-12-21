@@ -37,7 +37,8 @@ export function MaintenanceControl({ endpoint, scope, canManage, onChanged, onAc
   const close = () => { if (!busy) { setOpen(false); setError(""); setFieldErrors({}); } };
   function showSchedule() {
     setMode("now"); setStart(localDateTime(Date.now() + 5 * 60000)); setEnd(localDateTime(Date.now() + 3600000));
-    setReason(""); setError(""); setFieldErrors({}); setOpen(true);
+    // The reason starts filled in, so a routine window needs no typing; it stays editable.
+    setReason(t("Scheduled server update")); setError(""); setFieldErrors({}); setOpen(true);
   }
   function validateFields() {
     const startsAt = mode === "now" ? null : new Date(start).getTime(), endsAt = new Date(end).getTime();

@@ -50,6 +50,16 @@ it("confirms and displays the replacement script without leaving Agent Detail",a
   expect(screen.queryByLabelText("Replacement Agent Script")).not.toBeInTheDocument();
   expect(screen.getByTestId("location")).toHaveTextContent("/projects/project-1/agents/agent-1");
 });
+it("closes the replacement script with a held Done Setup on the Run Setup step",async()=>{
+  const finished=show();
+  holdToConfirm(screen.getByRole("button",{name:"Rotate And Generate Script"}));
+  await screen.findByRole("heading",{name:"Access Secret Rotated"});
+  expect(screen.queryByRole("button",{name:/^Done Setup/})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Next: Run Setup"}));
+  holdToConfirm(screen.getByRole("button",{name:/^Done Setup/}));
+  await waitFor(()=>expect(finished).toHaveBeenCalledOnce());
+  expect(screen.queryByRole("heading",{name:"Access Secret Rotated"})).not.toBeInTheDocument();
+});
 it("does not rotate when cancelled and returns focus to the trigger",async()=>{
   show();fireEvent.click(screen.getByRole("button",{name:"Cancel"}));
   vi.useRealTimers();

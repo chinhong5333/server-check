@@ -32,6 +32,8 @@ it("places the schedule action in the toolbar and hides empty maintenance detail
   expect(screen.queryByRole("region", { name: "Project Maintenance" })).not.toBeInTheDocument();
   fireEvent.click(schedule);
   expect(screen.getByRole("dialog", { name: "Schedule Project Maintenance" })).toBeInTheDocument();
+  // The reason starts with a default the user can keep or edit.
+  expect(screen.getByLabelText("Reason")).toHaveValue("Scheduled server update");
   fireEvent.click(screen.getByRole("button", { name: "Close Maintenance" }));
   await waitFor(() => expect(schedule).toHaveFocus());
 });

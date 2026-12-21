@@ -37,6 +37,8 @@ export function RotateAgentSecretButton({ agentId, projectId, agentName, checks,
     if (installation) setLeaveStep(1);
     else setOpen(false);
   }
+  /** Done Setup (held to confirm) or the final Close Script: the one-time script goes away and the page reloads. */
+  function finish() { setLeaveStep(0); setInstallation(null); setOpen(false); onFinished(); }
   async function rotate() {
     if (busy || installation) return;
     // Check off means the field is hidden: keep the saved URL untouched so the check can be re-enabled later.
@@ -64,7 +66,7 @@ export function RotateAgentSecretButton({ agentId, projectId, agentName, checks,
           <p id="detail-rotate-description">{installation ? t("Old secret revoked. Save this replacement now; it is shown only once.") : t("Choose checks for this agent. Confirming immediately stops the old script from authenticating.")}</p></div>
         <button ref={closeTrigger} className="icon-button" type="button" data-dialog-initial-focus aria-label={t("Close Secret Rotation")} disabled={busy} onClick={close}><X aria-hidden="true" /></button>
       </div>
-      {installation ? <AgentScriptSetup key={installation.agent_id} installation={installation} compact /> : <>
+      {installation ? <AgentScriptSetup key={installation.agent_id} installation={installation} compact onDone={finish} /> : <>
         <AgentScriptChecks value={draftChecks} onChange={setDraftChecks} disabled={busy} />
         {/* Shown only while its check is on; a saved URL stays in state and is still sent, so the check can be re-enabled later. */}
         {draftChecks.middleware_api ? <div className="field"><label htmlFor="detail-rotation-url">{t("Middleware API URL")}</label>
@@ -81,7 +83,7 @@ export function RotateAgentSecretButton({ agentId, projectId, agentName, checks,
         <p id="detail-leave-description">{leaveStep === 1 ? t("Save the replacement script before continuing. It cannot be reopened after closing.") : t("Final confirmation: close this one-time script? You will need another rotation if it was not saved.")}</p></div></div>
       <div className="form-grid"><button data-dialog-initial-focus className="button button--secondary" type="button" onClick={() => setLeaveStep(0)}>{t("Keep Script Open")}</button>
         {leaveStep === 1 ? <button className="button button--danger" type="button" onClick={() => setLeaveStep(2)}>{t("Continue")}</button>
-          : <HoldConfirmButton label={t("Close Script")} onConfirm={() => { setLeaveStep(0); setInstallation(null); setOpen(false); onFinished(); }} />}</div>
+          : <HoldConfirmButton label={t("Close Script")} onConfirm={finish} />}</div>
     </ModalDialog>
   </>;
 }

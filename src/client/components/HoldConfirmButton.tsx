@@ -9,7 +9,9 @@ export const HOLD_CONFIRM_LOCK_SECONDS = 3;
 /**
  * Confirm button for destructive or irreversible actions. It stays locked for `lockSeconds` after it appears,
  * then fires `onConfirm` only after a continuous press-and-hold (pointer, Space or Enter) of HOLD_CONFIRM_SECONDS.
- * The visible label never changes, so the accessible name stays stable; the lock stays focusable via aria-disabled.
+ * While held it reads "Keep Holding…". Both labels sit in the same spot, so the button keeps the width of the wider one
+ * and never resizes mid-hold; the hidden one is aria-hidden, so the accessible name is always the visible text.
+ * The lock stays focusable via aria-disabled.
  */
 export function HoldConfirmButton({ label, onConfirm, tone = "danger", lockSeconds = HOLD_CONFIRM_LOCK_SECONDS, busy = false, busyLabel,
   disabled = false, icon, description = t("Press and hold for {0} seconds to confirm.", HOLD_CONFIRM_SECONDS), ref }: {
@@ -44,10 +46,11 @@ export function HoldConfirmButton({ label, onConfirm, tone = "danger", lockSecon
       onKeyDown={(event) => { if (isActivationKey(event.key)) { event.preventDefault(); if (!event.repeat) start(); } }}
       onKeyUp={(event) => { if (isActivationKey(event.key)) cancel(); }} onBlur={cancel} onContextMenu={(event) => event.preventDefault()}>
       <span className="hold-button__fill" aria-hidden="true" />
-      {busy && busyLabel ? <InlineLoader label={busyLabel} /> : <>
-        {icon}{holding ? t("Keep Holding…") : label}
-        {holding ? null : <span className="hold-button__hint" aria-hidden="true">{locked > 0 ? <><Lock />{t("{0}s", locked)}</> : t("Hold")}</span>}
-      </>}
+      {busy && busyLabel ? <InlineLoader label={busyLabel} /> : <span className="hold-button__labels">
+        <span className="hold-button__label" aria-hidden={holding || undefined}>{icon}{label}
+          <span className="hold-button__hint" aria-hidden="true">{locked > 0 ? <><Lock />{t("{0}s", locked)}</> : t("Hold")}</span></span>
+        <span className="hold-button__label" aria-hidden={!holding || undefined}>{icon}{t("Keep Holding…")}</span>
+      </span>}
     </button>
     <span id={hintId} className="visually-hidden">{locked > 0 ? t(locked === 1 ? "Available in {0} second. " : "Available in {0} seconds. ", locked) : ""}{description}</span>
   </>;

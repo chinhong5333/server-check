@@ -175,6 +175,25 @@ describe("Listening Ports programs", () => {
 });
 
 describe("SSH login IP list", () => {
+  it("sorts both lists by IP number, login count, country or source, with blanks last", () => {
+    const base = security.login_ips[0]!;
+    const entries = [
+      { ...base, id: "a", ip_address: "10.0.0.10", login_count: 2, country_code: "SG", label: "", known_source: null },
+      { ...base, id: "b", ip_address: "10.0.0.2", login_count: 9, country_code: null, label: "Office", known_source: null },
+      { ...base, id: "c", ip_address: "2001:db8::1", login_count: 5, country_code: "MY", label: "", known_source: "github" as const }
+    ];
+    render(<ToastProvider><LoginIpList agentId={agentId} loginIps={entries} learnedAt={now} canManage onChanged={() => undefined}
+      status={{ label: "Needs Review", tone: "warning", Icon: () => null }} lastLogin={null} /></ToastProvider>);
+    const sort = screen.getByRole("combobox", { name: "Sort IPs" });
+    const order = () => [...document.querySelectorAll(".agent-security__ip-list code")].map((ip) => ip.textContent);
+    expect(order()).toEqual(["10.0.0.10", "10.0.0.2", "2001:db8::1"]);
+    for (const [value, expected] of [["ip", ["10.0.0.2", "10.0.0.10", "2001:db8::1"]], ["logins", ["10.0.0.2", "2001:db8::1", "10.0.0.10"]],
+      ["country", ["2001:db8::1", "10.0.0.10", "10.0.0.2"]], ["source", ["2001:db8::1", "10.0.0.2", "10.0.0.10"]]] as const) {
+      fireEvent.change(sort, { target: { value } });
+      expect(order()).toEqual(expected);
+    }
+  });
+
   it("counts IPs from the server's logs as Unknown until someone decides, and shows a dash for no source", async () => {
     const historyIp = { ...security.login_ips[0]!, id: "ip2", ip_address: "192.0.2.10", status: "unsafe" as const, source: "history" as const };
     apiFetch.mockResolvedValue({ ...security, open_events: [], login_ips: [historyIp] });
