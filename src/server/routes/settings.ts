@@ -3,8 +3,10 @@ import type { RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
 import rateLimit from "express-rate-limit";
 import {
+  agentSetupSettingsSchema,
   telegramGroupUrlSchema,
   updatePlatformTelegramBodySchema,
+  type AgentSetupSettings,
   type PlatformTelegramSettings
 } from "../../shared/contracts.js";
 import type { AppConfig } from "../config.js";
@@ -19,8 +21,8 @@ import {
 import { sendTelegramMessage } from "../services/telegram.js";
 import { telegramTestText } from "../services/telegram-message.js";
 import { discoverTelegramChats } from "../services/telegram-chat-discovery.js";
+import { PLATFORM_SCOPE_KEY, readInstallLinkMinutes } from "../services/platform-settings.js";
 
-const PLATFORM_SCOPE_KEY = "platform";
 const emptyObjectSchema = z.object({}).strict();
 
 interface PlatformTelegramRow extends RowDataPacket {
@@ -56,6 +58,47 @@ export function createSettingsRouter(config: AppConfig): Router {
     response.json({ telegram_group_url: url, telegram_group_enabled: enabled });
   }));
   router.use(requirePermission("edit_global_settings"));
+
+  /**
+   * GET /api/v1/settings/agent-setup
+   * Returns how long a one-time agent install link works.
+   * Authorization: full admin or a sub-admin with edit_global_settings.
+   * @param {import("express").Request<{}, {}, Record<string, never>, Record<string, never>>} request Admin request; body and query must be empty.
+   * @param {import("express").Response<AgentSetupSettings>} response Saved minutes, or the default of 10.
+   * @returns {Promise<void>} Resolves after a read-only lookup.
+   */
+  router.get("/agent-setup", asyncHandler(async (request, response) => {
+    emptyObjectSchema.parse(request.query);
+    emptyObjectSchema.parse(request.body ?? {});
+    const payload: AgentSetupSettings = { install_link_ttl_minutes: await readInstallLinkMinutes(config) };
+    response.setHeader("Cache-Control", "no-store");
+    response.status(200).json(payload);
+  }));
+
+  /**
+   * PATCH /api/v1/settings/agent-setup
+   * Saves how long new install links work. Links that already exist keep the time they were made with.
+   * Authorization: full admin or a sub-admin with edit_global_settings.
+   * @param {import("express").Request<{}, {}, AgentSetupSettings>} request Admin request; query must be empty.
+   * @param {number} request.body.install_link_ttl_minutes Whole minutes from 1 to 1440 (24 hours).
+   * @param {import("express").Response<void>} response Empty success response.
+   * @returns {Promise<void>} Resolves after the setting and its audit event are saved together.
+   */
+  router.patch("/agent-setup", requireCsrf, asyncHandler(async (request, response) => {
+    emptyObjectSchema.parse(request.query);
+    const body = agentSetupSettingsSchema.parse(request.body);
+    const now = Date.now();
+    await withTransaction(config, async (connection) => {
+      await connection.execute(`INSERT INTO platform_settings (scope_key, install_link_ttl_minutes, created_at, updated_at, is_delete) VALUES (?, ?, ?, ?, 0)
+        ON DUPLICATE KEY UPDATE install_link_ttl_minutes = VALUES(install_link_ttl_minutes), updated_at = VALUES(updated_at), is_delete = 0`,
+        [PLATFORM_SCOPE_KEY, body.install_link_ttl_minutes, now, now]);
+      await connection.execute(`INSERT INTO audit_events
+        (user_id, project_id, action, entity_type, entity_id, metadata_json, created_at, updated_at, is_delete)
+        VALUES (?, NULL, 'platform.agent_setup.update', 'platform_setting', ?, ?, ?, ?, 0)`,
+        [request.auth!.userInternalId, PLATFORM_SCOPE_KEY, JSON.stringify(body), now, now]);
+    });
+    response.sendStatus(204);
+  }));
 
   /**
    * PATCH /api/v1/settings/telegram/group-link

@@ -28,9 +28,9 @@ export function CopyButton({ value, label, iconOnly = false }: { value: string; 
     </button>
   );
   return (
-    <button className="button button--secondary copy-button" type="button" onClick={copy} aria-label={state === "idle" ? label : undefined}>
+    <button className="button button--secondary copy-button" type="button" onClick={copy} aria-label={state === "idle" ? label : text}>
       {state === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-      {text}
+      <span>{text}</span>
     </button>
   );
 }

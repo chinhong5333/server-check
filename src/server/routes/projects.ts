@@ -33,6 +33,7 @@ import { SECURITY_EVENT_CHECK, SECURITY_EVENT_TYPES, type SecurityCheckKey } fro
 import { preferredMaintenance, readMaintenanceIndicators } from "../services/maintenance.js";
 import { createAgentCredential, sha256 } from "../security/crypto.js";
 import { scriptBodyForIntegrity } from "../services/security.js";
+import { readInstallLinkMinutes } from "../services/platform-settings.js";
 import { AGENT_CAUSE_SQL, AGENT_STATUS_SQL, statusOrderSql, UNSAFE_IPS_SQL } from "../services/agent-status.js";
 import {
   APACHE_AUTO_DETECT_LABEL,
@@ -519,6 +520,8 @@ export function createProjectsRouter(config: AppConfig): Router {
       const project = await findProject(config, request.params.project_id);
       const agent = await findAgent(config, project.id, request.params.agent_id);
       const healthApiUrl = body.health_api_url === null ? null : normalizeHealthApiUrl(body.health_api_url);
+      // Read before anything changes: a failed read must not lose the one-time script.
+      const installLinkMinutes = await readInstallLinkMinutes(config);
       const credential = createAgentCredential(agent.public_id);
       const now = Date.now();
       const scriptFilename = `server-check-${slugify(agent.server_name) || agent.public_id.slice(0, 8)}.sh`;
@@ -604,7 +607,8 @@ export function createProjectsRouter(config: AppConfig): Router {
         script_filename: scriptFilename,
         script,
         crontab_entry: agentCronEntry(scriptPath),
-        credential_shown_once: true
+        credential_shown_once: true,
+        install_link_ttl_minutes: installLinkMinutes
       };
       response.setHeader("Cache-Control", "no-store");
       response.status(200).json(payload);
@@ -1005,6 +1009,7 @@ export function createProjectsRouter(config: AppConfig): Router {
       const body = createAgentInstallationBodySchema.parse(request.body);
       const project = await findProject(config, request.params.project_id);
       const healthApiUrl = body.health_api_url === null ? null : normalizeHealthApiUrl(body.health_api_url);
+      const installLinkMinutes = await readInstallLinkMinutes(config);
       const agentPublicId = randomUUID();
       const credential = createAgentCredential(agentPublicId);
       const now = Date.now();
@@ -1093,7 +1098,8 @@ export function createProjectsRouter(config: AppConfig): Router {
         script_filename: scriptFilename,
         script,
         crontab_entry: agentCronEntry(scriptPath),
-        credential_shown_once: true
+        credential_shown_once: true,
+        install_link_ttl_minutes: installLinkMinutes
       };
       response.setHeader("Cache-Control", "no-store");
       response.status(201).json(payload);

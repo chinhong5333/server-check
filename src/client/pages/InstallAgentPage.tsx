@@ -419,16 +419,14 @@ export function InstallAgentPage() {
   // The one-time script dialogs sit on top of the normal overview, so the roster stays visible behind them.
   const rotated = installationOperation === "rotated";
   const installationDialogs = installation ? <>
-        <ModalDialog id="agent-script-setup" open labelledBy="agent-script-setup-title" describedBy="agent-script-setup-description"
+        <ModalDialog id="agent-script-setup" open labelledBy="agent-script-setup-title"
           dialogClassName="agent-dialog--script-setup" surfaceClassName="agent-dialog__surface agent-setup-surface"
           restoreFocusTo={registrationButtonRef.current} onDismiss={() => setInstallationExitStep(1)}>
           <div className="agent-setup-dialog-heading">
-            <div><h2 id="agent-script-setup-title">{rotated ? t("Access Secret Rotated") : t("Agent Registered")}</h2>
-              <p className="agent-setup-context">{installationAgentName ?? t("This Agent")} · {installationProjectName ?? selectedProject.name}</p>
-              <p id="agent-script-setup-description">{rotated ? t("Old secret revoked. Save this replacement now; it is shown only once.") : t("Save this one-time script before closing; it cannot be retrieved again.")}</p></div>
+            <h2 id="agent-script-setup-title">{rotated ? t("Access Secret Rotated") : t("Agent Register")}</h2>
             <button ref={installationBackButtonRef} data-dialog-initial-focus className="icon-button" type="button" aria-label={t("Close Agent Setup")} onClick={() => setInstallationExitStep(1)}><X aria-hidden="true" /></button>
           </div>
-          <AgentScriptSetup key={installation.agent_id} installation={installation} compact={rotated} onDone={returnToOverview} />
+          <AgentScriptSetup key={installation.agent_id} installation={installation} agentName={installationAgentName ?? t("This Agent")} projectName={installationProjectName ?? selectedProject.name} compact={rotated} onDone={returnToOverview} />
         </ModalDialog>
         <ModalDialog
           id="leave-access-secret"

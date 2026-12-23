@@ -43,6 +43,15 @@ describe("central API shell", () => {
       expect(logOutput).toHaveBeenCalledWith(expect.stringContaining("Diagnostic logging remains enabled"));
   });
 
+  it("keeps an install link's token out of the failure log", async () => {
+    const instance = createApp({ ...config, database: { ...config.database, port: 1 } });
+    logOutput.mockClear();
+    expect((await request(instance.app).get("/install/synthetic-token")).status).toBe(500);
+    const logged = logOutput.mock.calls.join("");
+    expect(logged).toContain("/install/[hidden]");
+    expect(logged).not.toContain("synthetic-token");
+  });
+
   it("serves process liveness without a database mutation", async () => {
     const response = await request(app).get("/api/v1/health/live");
     expect(response.status).toBe(200);

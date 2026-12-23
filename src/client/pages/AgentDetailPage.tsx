@@ -11,6 +11,7 @@ import { RotateAgentSecretButton } from "../components/RotateAgentSecretButton";
 import type { AgentLatestResources, CapacitySnapshot } from "../../shared/contracts";
 import { apiFetch } from "../api";
 import { useAuth } from "../auth/AuthProvider";
+import { useProjects } from "../projects/ProjectProvider";
 import { AgentSecurity } from "../components/AgentSecurity";
 import { IncidentThreads } from "../components/IncidentThreads";
 import { AgentHeartbeatSummary } from "../components/AgentHeartbeatSummary";
@@ -234,6 +235,7 @@ export function AgentDetailPage() {
     return () => observer.disconnect();
   }, []);
   const { user } = useAuth();
+  const { projects } = useProjects();
   const { agentId, projectId } = useParams<{ agentId: string; projectId: string }>();
   const [serverStateHelpOpen, setServerStateHelpOpen] = useState(false);
   const [maintenanceActive, setMaintenanceActive] = useState(false);
@@ -383,7 +385,7 @@ export function AgentDetailPage() {
           {hasPermission(user, "edit_agent_settings") && <ManageAgentButton agentId={agent.id} projectId={agent.project_id} agentName={agent.server_name} onSaved={resource.reload} openChecks={openChecks} />}
           <MaintenanceControl key={`maintenance:${agent.id}`} endpoint={`/api/v1/projects/${encodeURIComponent(agent.project_id)}/agents/${encodeURIComponent(agent.id)}/maintenance`}
             scope="Agent" detailsTargetId="agent-maintenance-details" canManage={hasPermission(user, "edit_agent_settings")} onChanged={resource.reload} onActiveChange={setMaintenanceActive} />
-          {hasPermission(user, "rotate_agent_secrets") && <RotateAgentSecretButton agentId={agent.id} projectId={agent.project_id} agentName={agent.server_name}
+          {hasPermission(user, "rotate_agent_secrets") && <RotateAgentSecretButton agentId={agent.id} projectId={agent.project_id} agentName={agent.server_name} projectName={projects.find((project) => project.id === agent.project_id)?.name}
             checks={agent.checks} healthApiUrl={agent.health_api_url} onFinished={resource.reload} />}
         </div>
       </header>

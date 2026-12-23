@@ -458,6 +458,28 @@ export interface AgentInstallationResponse {
   script: string;
   crontab_entry: string;
   credential_shown_once: true;
+  /** How many minutes a one-time install link works, from the platform's Agent Setup settings. */
+  install_link_ttl_minutes: number;
+}
+
+export const DEFAULT_INSTALL_LINK_MINUTES = 10;
+export const MAX_INSTALL_LINK_MINUTES = 1440;
+export const agentSetupSettingsSchema = z.object({
+  install_link_ttl_minutes: z.number().int().min(1).max(MAX_INSTALL_LINK_MINUTES)
+}).strict();
+export type AgentSetupSettings = z.infer<typeof agentSetupSettingsSchema>;
+export const createInstallLinkBodySchema = z.object({ script: z.string().min(1).max(200_000) }).strict();
+export interface InstallLinkResponse {
+  link_id: string;
+  /** Public address that serves the script once. */
+  url: string;
+  /** Remaining lifetime instead of a clock time, so a wrong clock on the admin's PC cannot change the countdown. */
+  expires_in_ms: number;
+}
+export interface InstallLinkStatusResponse {
+  status: "ready" | "used" | "expired";
+  /** The agent's report after the download; null until one arrives. */
+  first_report_at: number | null;
 }
 
 export interface IncidentSummary {

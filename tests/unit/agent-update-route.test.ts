@@ -91,6 +91,7 @@ describe("agent settings update route", () => {
           telegram_alert_cooldown_seconds: 900
         }], []];
       }
+      if (sql.includes("FROM platform_settings")) return [[], []];
       throw new Error(`Unexpected pool query: ${sql}`);
     });
     transactionExecuteMock.mockResolvedValue([{ affectedRows: 1 }]);

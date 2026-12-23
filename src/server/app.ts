@@ -12,6 +12,7 @@ import { createAgentsRouter } from "./routes/agents.js";
 import { createAgentSecurityRouter } from "./routes/security.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createHeartbeatRouter } from "./routes/heartbeat.js";
+import { createInstallDownloadRouter, createInstallLinksRouter } from "./routes/install-links.js";
 import { createProjectsRouter } from "./routes/projects.js";
 import { createSettingsRouter } from "./routes/settings.js";
 import { createAdminsRouter } from "./routes/admins.js";
@@ -42,6 +43,8 @@ export function createApp(config: AppConfig) {
   );
   app.use(pinoHttp({
     logger,
+    // The address of an install link is its password; a failed download must not write a working one to the log.
+    serializers: { req: (request: { url: string }) => { request.url = request.url.replace(/^\/install\/.+/, "/install/[hidden]"); return request; } },
     // Keep failed-server-request diagnostics without logging every dashboard poll or heartbeat.
     customLogLevel: (_request, response, error) => error || response.statusCode >= 500 ? "error" : "silent"
   }));
@@ -92,6 +95,8 @@ export function createApp(config: AppConfig) {
   );
 
   app.use("/api/v1/agent/heartbeats", createHeartbeatRouter(config));
+  // Only /install/<token>; the plain /install page still belongs to the dashboard.
+  app.use("/install", createInstallDownloadRouter(config));
   app.use(express.json({ limit: "256kb", strict: true }));
   app.use("/api/v1/auth", createAuthRouter(config));
   app.use("/api/v1/projects", createProjectsRouter(config));
@@ -99,6 +104,7 @@ export function createApp(config: AppConfig) {
   app.use("/api/v1/maintenance/all-projects", createAllProjectsMaintenanceRouter(config));
   app.use("/api/v1/agents", createAgentsRouter(config));
   app.use("/api/v1/agents", createAgentSecurityRouter(config));
+  app.use("/api/v1/agents", createInstallLinksRouter(config));
   app.use("/api/v1/settings", createSettingsRouter(config));
   app.use("/api/v1/admins", createAdminsRouter(config));
 

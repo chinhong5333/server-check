@@ -8,8 +8,8 @@ import { HoldConfirmButton } from "./HoldConfirmButton";
 import { ModalDialog } from "./ModalDialog";
 import { t } from "../i18n";
 
-export function RotateAgentSecretButton({ agentId, projectId, agentName, checks, healthApiUrl, onFinished }: {
-  agentId: string; projectId: string; agentName: string; checks?: AgentChecks;
+export function RotateAgentSecretButton({ agentId, projectId, agentName, projectName, checks, healthApiUrl, onFinished }: {
+  agentId: string; projectId: string; agentName: string; projectName?: string; checks?: AgentChecks;
   healthApiUrl: string | null; onFinished: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -57,16 +57,16 @@ export function RotateAgentSecretButton({ agentId, projectId, agentName, checks,
   return <>
     <button ref={trigger} className="button button--secondary agent-rotate-action" type="button" aria-haspopup="dialog" aria-controls="detail-rotate-secret"
       onClick={() => { setDraftChecks({ ...(checks ?? DEFAULT_AGENT_CHECKS) }); setUrl(healthApiUrl ?? ""); setError(null); setOpenCount((count) => count + 1); setOpen(true); }}><KeyRound aria-hidden="true" />{t("Rotate Secret")}</button>
-    <ModalDialog id="detail-rotate-secret" open={open} labelledBy="detail-rotate-title" describedBy="detail-rotate-description"
+    <ModalDialog id="detail-rotate-secret" open={open} labelledBy="detail-rotate-title" describedBy={installation ? undefined : "detail-rotate-description"}
       dialogClassName={installation ? "agent-dialog--script-setup" : undefined}
       surfaceClassName={installation ? "agent-dialog__surface agent-setup-surface" : "agent-dialog__surface agent-rotation-confirmation"} restoreFocusTo={trigger.current} onDismiss={installation ? close : undefined}>
       <div className={installation ? "agent-setup-dialog-heading" : undefined}>
         {!installation && <KeyRound aria-hidden="true" />}
         <div><h2 id="detail-rotate-title">{installation ? t("Access Secret Rotated") : t("Rotate Access Secret For {0}?", agentName)}</h2>
-          <p id="detail-rotate-description">{installation ? t("Old secret revoked. Save this replacement now; it is shown only once.") : t("Choose checks for this agent. Confirming immediately stops the old script from authenticating.")}</p></div>
+          {!installation && <p id="detail-rotate-description">{t("Choose checks for this agent. Confirming immediately stops the old script from authenticating.")}</p>}</div>
         <button ref={closeTrigger} className="icon-button" type="button" data-dialog-initial-focus aria-label={t("Close Secret Rotation")} disabled={busy} onClick={close}><X aria-hidden="true" /></button>
       </div>
-      {installation ? <AgentScriptSetup key={installation.agent_id} installation={installation} compact onDone={finish} /> : <>
+      {installation ? <AgentScriptSetup key={installation.agent_id} installation={installation} agentName={agentName} projectName={projectName} compact onDone={finish} /> : <>
         <AgentScriptChecks value={draftChecks} onChange={setDraftChecks} disabled={busy} />
         {/* Shown only while its check is on; a saved URL stays in state and is still sent, so the check can be re-enabled later. */}
         {draftChecks.middleware_api ? <div className="field"><label htmlFor="detail-rotation-url">{t("Middleware API URL")}</label>

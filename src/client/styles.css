@@ -3262,16 +3262,18 @@ button.back-link {
 .maintenance-form input { min-width: 0; }
 .maintenance-form .field { align-content: start; }
 .maintenance-details-slot:empty { display: none; }
-/* Agent setup modal: roomy two-step flow — step cards, one focused card per step, readable code blocks. */
+/* Agent setup modal: step 1 picks the path and the method, step 2 shows what to run on the server. */
 .agent-script-setup { display: grid; gap: var(--space-lg); min-width: 0; }
 .agent-dialog.agent-dialog--script-setup { width: min(46rem, calc(100% - var(--space-lg))); }
 .agent-setup-surface { padding: 0; background: var(--color-surface-raised); border: var(--rule-thin) solid var(--color-rule-strong); border-radius: var(--radius-lg); }
-.agent-setup-dialog-heading { display: flex; align-items: start; justify-content: space-between; gap: var(--space-md); padding: var(--space-lg); border-block-end: var(--rule-thin) solid var(--color-rule); }
-.agent-setup-dialog-heading > div { min-width: 0; display: grid; gap: var(--space-2xs); }
-.agent-setup-dialog-heading h2 { margin: 0 0 var(--space-2xs); font-size: var(--text-xl); }
-.agent-setup-dialog-heading p { margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
-.agent-setup-dialog-heading .agent-setup-context { color: var(--color-ink); font-weight: 600; overflow-wrap: anywhere; }
+.agent-setup-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: var(--space-md) var(--space-lg); border-block-end: var(--rule-thin) solid var(--color-rule); }
+.agent-setup-dialog-heading h2 { min-width: 0; margin: 0; font-size: var(--text-xl); line-height: 1.2; }
 .agent-setup-surface > .agent-script-setup { padding: var(--space-lg); }
+/* Which agent this is: the first line of the content, close to the steps below it. */
+.agent-setup-agent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); min-width: 0; max-width: none; margin: 0 0 calc(var(--space-xs) * -1); }
+.agent-setup-agent svg { flex: none; width: 1.15rem; height: 1.15rem; color: var(--color-accent-text); }
+.agent-setup-agent strong { min-width: 0; color: var(--color-ink); font-size: 1.05rem; overflow-wrap: anywhere; }
+.agent-setup-agent span { color: var(--color-muted); font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
 
 .agent-setup-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); list-style: none; margin: 0; padding: 0; }
 .agent-setup-steps li {
@@ -3291,19 +3293,49 @@ button.back-link {
 .agent-setup-steps__text strong { font-size: var(--text-sm); font-weight: 700; }
 .agent-setup-steps__text small { color: var(--color-muted); font-size: var(--text-xs); }
 
-.agent-setup-heading { display: grid; gap: var(--space-2xs); }
-.agent-setup-heading h3 { margin: 0; font-size: var(--text-lg); }
-.agent-setup-heading p { margin: 0; max-width: none; color: var(--color-muted); font-size: var(--text-sm); }
+/* Step 1: the path first, then one row per method; both buttons share one width so the rows line up. */
+.agent-setup-path-field { gap: var(--space-xs); }
+.agent-setup-path-field__input { position: relative; display: block; }
+.agent-setup-path-field__input > svg { position: absolute; inset-inline-start: 0.85rem; top: 50%; width: 1.1rem; height: 1.1rem; transform: translateY(-50%); color: var(--color-muted); pointer-events: none; }
+.agent-setup-path-field__input input { padding-inline-start: 2.75rem; font-family: var(--font-mono); font-size: 0.9375rem; }
+.agent-setup-methods { border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-paper-2); }
+.agent-setup-method { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-md); }
+.agent-setup-method + .agent-setup-method { border-block-start: var(--rule-thin) solid var(--color-rule); }
+.agent-setup-method > .button { flex: none; min-width: 12.8rem; }
+.agent-setup-method__text { flex: 1; min-width: 0; display: grid; gap: var(--space-3xs); }
+.agent-setup-method__title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); }
+.agent-setup-method__title strong { color: var(--color-ink); font-size: 1.05rem; }
+.agent-setup-method__text p { margin: 0; max-width: none; color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.5; }
+.agent-setup-method__text p strong { color: var(--color-ink); font-variant-numeric: tabular-nums; }
+.agent-setup-method__badge { padding: 0 0.5rem; border-radius: var(--radius-pill); background: var(--color-info-surface); color: var(--color-accent-text); font-size: var(--text-xs); font-weight: 700; line-height: 1.6; white-space: nowrap; }
+.agent-setup-method__badge--neutral { display: inline-block; background: var(--color-paper-3); color: var(--color-ink-2); }
 
-.agent-setup-download {
-  display: grid; gap: var(--space-md);
-  padding: var(--space-md); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-paper-2);
+/* Step 2: the method's name, small, then its boxes. */
+.agent-setup-mode { display: flex; align-items: center; gap: var(--space-xs); margin: 0; color: var(--color-ink); font-size: 0.9375rem; line-height: 1.3; }
+.agent-setup-mode > .status-tile { width: 1.67rem; height: 1.67rem; border-radius: var(--radius-sm); }
+.agent-setup-mode > .status-tile svg { width: 0.9rem; height: 0.9rem; }
+.agent-setup-run { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
+.agent-setup-link-status {
+  --status-line: var(--color-accent-line); --status-ink: var(--color-accent-text);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); min-height: 2.5rem; padding: var(--space-2xs) var(--space-xs) var(--space-2xs) var(--space-sm);
+  border: var(--rule-thin) solid var(--status-line); border-radius: var(--radius-md); background: var(--color-info-surface);
 }
-.agent-setup-file { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
-.agent-setup-file > div { min-width: 0; display: grid; gap: 2px; }
-.agent-setup-file strong { min-width: 0; color: var(--color-ink); font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 500; overflow-wrap: anywhere; }
-.agent-setup-file p { margin: 0; max-width: none; color: var(--color-muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
-.agent-setup-file code { color: var(--color-ink-2); }
+.agent-setup-link-status--success { --status-line: var(--color-success-line); --status-ink: var(--color-success); background: var(--color-success-surface); }
+.agent-setup-link-status--warning { --status-line: var(--color-warning-line); --status-ink: var(--color-warning); background: var(--color-warning-surface); }
+.agent-setup-link-status > svg { flex: none; width: 1.05rem; height: 1.05rem; color: var(--status-ink); }
+.agent-setup-link-status p { flex: 1 1 10rem; min-width: 0; max-width: none; margin: 0; color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.4; font-variant-numeric: tabular-nums; }
+.agent-setup-link-status strong { color: var(--status-ink); }
+
+/* Manual Setup: numbered steps, each a title with its button and a box under it. */
+.agent-setup-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; margin: 0; padding: 0; list-style: none; }
+.agent-setup-list > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); min-width: 0; }
+.agent-setup-list__title { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; }
+.agent-setup-list__title > strong { flex: 1; min-width: 0; color: var(--color-ink); font-size: 0.9375rem; line-height: 1.3; }
+.agent-setup-list__number {
+  width: 1.67rem; height: 1.67rem; display: grid; place-items: center; flex: none; border: var(--rule-thin) solid var(--color-accent-line); border-radius: 50%;
+  background: var(--color-info-surface); color: var(--color-accent-text); font-size: var(--text-xs); font-weight: 700;
+}
+.agent-script-setup .agent-setup-list .code-surface pre { padding: var(--space-sm) var(--space-md); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .agent-setup-disclosure { min-width: 0; border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); }
 .agent-setup-disclosure summary {
@@ -3320,42 +3352,35 @@ button.back-link {
 .agent-setup-disclosure[open] > summary { border-block-end: var(--rule-thin) solid var(--color-rule); border-end-start-radius: 0; border-end-end-radius: 0; }
 .agent-setup-disclosure > :not(summary) { margin: var(--space-md); }
 .agent-setup-disclosure summary:hover { background: var(--color-paper-2); }
-/* Command options: each header reads as a choice (icon, bold title, one-line hint, chevron at the end); the open one is tinted. */
-.agent-setup-disclosure--option > summary { align-items: flex-start; min-height: 4rem; padding: var(--space-sm) var(--space-md); gap: var(--space-md); color: var(--color-ink); }
-.agent-setup-disclosure--option > summary > .status-tile { margin-block-start: 0.125rem; }
-.agent-setup-disclosure--option > summary::before { content: none; }
-.agent-setup-disclosure--option > summary::after {
-  content: "" / ""; flex: none; align-self: center; margin-inline-start: auto; width: 0.5rem; height: 0.5rem; color: var(--color-muted);
-  border-inline-end: 2px solid currentColor; border-block-end: 2px solid currentColor; transform: translateY(-0.125rem) rotate(45deg);
-  transition: transform var(--dur-short) var(--ease-out);
+.agent-script-setup .code-surface { --code-line: color-mix(in srgb, var(--color-code-ink) 22%, var(--color-code-surface)); border-color: var(--code-line); border-radius: var(--radius-md); }
+.agent-script-setup .code-surface__header { flex-wrap: nowrap; min-height: 2.4rem; padding: 0.7rem var(--space-sm) 0.7rem var(--space-md); gap: var(--space-sm); border-color: var(--code-line); border-start-start-radius: calc(var(--radius-md) - 1px); border-start-end-radius: calc(var(--radius-md) - 1px); background: color-mix(in srgb, var(--color-code-ink) 11%, var(--color-code-surface)); }
+.agent-script-setup .code-surface__header strong { min-width: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.agent-script-setup :is(.copy-button, .agent-setup-small-button) { flex: none; min-width: 0; min-height: 2.4rem; padding-inline: var(--space-sm); font-size: var(--text-sm); }
+.agent-script-setup :is(.copy-button, .agent-setup-small-button) svg { width: 1rem; height: 1rem; }
+/* Manual Setup's file, until it is downloaded: the Telegram card's running light, here around the button's edge. The global reduced-motion rule stops it. */
+.agent-script-setup .agent-setup-download { position: relative; isolation: isolate; overflow: hidden; flex: none; min-height: 2.4rem; padding-inline: var(--space-md); font-size: var(--text-sm); }
+.agent-script-setup .agent-setup-download:not(:focus-visible) { box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 24%, transparent); }
+.agent-setup-download::before {
+  content: ""; position: absolute; z-index: -1; inset-inline-start: -20%; top: 50%; width: 140%; margin-block-start: -70%; aspect-ratio: 1; pointer-events: none;
+  background: conic-gradient(from 0deg, transparent 0 55%, color-mix(in srgb, var(--color-accent-ink) 60%, transparent) 78%, var(--color-accent-ink) 92%, transparent 100%);
+  animation: sidebar-alert-run 2.4s linear infinite;
 }
-.agent-setup-disclosure--option[open] > summary::after { transform: translateY(0.125rem) rotate(-135deg); color: var(--color-accent-text); }
-.agent-setup-disclosure--option[open] > summary { background: var(--color-info-surface); box-shadow: inset 3px 0 0 var(--color-accent); }
-.agent-setup-disclosure__text { display: grid; gap: 0.125rem; min-width: 0; }
-.agent-setup-disclosure__title-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
-.agent-setup-disclosure__title { color: var(--color-ink); font-size: var(--text-md); font-weight: 700; line-height: 1.35; }
-.agent-setup-disclosure__hint { color: var(--color-muted); font-size: var(--text-sm); font-weight: 400; line-height: 1.45; }
-.agent-setup-disclosure__badge {
-  padding: 0 0.5rem; border: var(--rule-thin) solid var(--color-accent-line); border-radius: var(--radius-pill);
-  background: var(--color-info-surface); color: var(--color-accent-text); font-size: var(--text-xs); font-weight: 700; line-height: 1.6; white-space: nowrap;
-}
-
-.agent-script-setup .code-surface { border-radius: var(--radius-md); }
-.agent-script-setup .code-surface__header { padding: var(--space-sm) var(--space-md); gap: var(--space-sm); }
-.agent-script-setup .code-surface__header strong { font-size: var(--text-sm); }
-.agent-script-setup .code-surface__header .copy-button { min-width: 0; min-height: 2.25rem; padding-inline: var(--space-sm); font-size: var(--text-sm); }
-.agent-script-setup .code-surface pre { max-height: 12rem; padding: var(--space-md); line-height: 1.75; }
-.agent-setup-command > pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.agent-setup-separate { display: grid; gap: var(--space-sm); }
-.agent-setup-separate pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.agent-script-setup .agent-setup-separate pre { max-height: 6rem; }
+.agent-setup-download::after { content: ""; position: absolute; z-index: -1; inset: 2px; border-radius: calc(var(--radius-md) - 2px); background: inherit; pointer-events: none; }
+.agent-script-setup .agent-setup-download svg { width: 1rem; height: 1rem; }
+/* Buttons on the dark boxes take the box's own colours. */
+.agent-script-setup .code-surface__header .button { border-color: var(--code-line); background: transparent; color: var(--color-code-ink); box-shadow: none; }
+@media (hover: hover) { .agent-script-setup .code-surface__header .button:hover { border-color: var(--color-code-muted); background: color-mix(in oklch, var(--color-code-ink) 12%, transparent); } }
+.agent-script-setup .code-surface pre { max-height: 12rem; padding: var(--space-md); font-size: 0.8rem; line-height: 1.75; }
+.agent-script-setup .agent-setup-command > pre { max-height: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-setup-command--spent > pre { color: var(--color-code-muted); }
 .agent-setup-note { margin: 0; padding: var(--space-xs) var(--space-sm); font-size: var(--text-xs); color: inherit; border-block-start: var(--rule-thin) solid var(--color-rule); }
 .agent-script-setup .agent-setup-command > .agent-setup-note { width: 100%; max-width: none; }
 
 .agent-setup-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding-block-start: var(--space-lg); border-block-start: var(--rule-thin) solid var(--color-rule); }
-.agent-setup-footer p { margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
 .agent-setup-footer .button { flex-shrink: 0; }
-@media (pointer: coarse) { .agent-script-setup .code-surface__header .copy-button { min-height: 44px; } }
+@media (pointer: coarse) { .agent-script-setup :is(.copy-button, .agent-setup-small-button, .agent-setup-download) { min-height: 44px; } .install-link-suggestions > button { min-height: 44px; } }
+/* Settings: suggested link times keep their own width; the Watched Files filters they borrow from stretch on phones. */
+.install-link-suggestions > .agent-security__files-filter:nth-child(n) { flex: none; padding-inline: var(--space-sm); }
 /* Hallmark · Cobalt status metrics · last-reported uptime, no inferred live counter */
 .agent-heartbeat-summary--uptime { container: agent-status / inline-size; }
 /* Each metric is its own inset card, matching the Health Checks cards. */
@@ -3393,15 +3418,31 @@ button.back-link {
   .agent-heartbeat-summary__countdown > span { transition: transform 1s linear, background-color 200ms ease; }
 }
 @media (max-width: 40rem) {
-  .agent-setup-dialog-heading, .agent-setup-surface > .agent-script-setup { padding: var(--space-md); }
+  .agent-setup-dialog-heading { padding: var(--space-sm) var(--space-md); }
+  .agent-setup-surface > .agent-script-setup { padding: var(--space-md); }
   .agent-script-setup { gap: var(--space-md); }
   .agent-setup-dialog-heading h2 { font-size: var(--text-lg); }
   .agent-setup-steps li { padding: var(--space-xs) var(--space-sm); }
   .agent-setup-steps__text small { display: none; }
-  .agent-setup-footer { flex-wrap: wrap; padding-block-start: var(--space-md); }
-  .agent-setup-footer > p { flex-basis: 100%; }
-  .agent-setup-footer .button { width: 100%; }
-  .agent-setup-download .action-row > .button { flex: 1 1 auto; }
+  /* Each method stacks: what it is, then a full-width button. */
+  .agent-setup-method { flex-wrap: wrap; align-items: flex-start; gap: var(--space-sm); }
+  .agent-setup-method__text { flex-basis: calc(100% - 2.9rem - var(--space-sm)); }
+  .agent-setup-method > .button { width: 100%; }
+  /* Back and Done Setup share one row; Done Setup takes the rest. */
+  .agent-setup-footer { gap: var(--space-xs); padding-block-start: var(--space-md); }
+  .agent-setup-footer .hold-button { flex: 1 1 auto; min-width: 0; }
+  .agent-setup-footer .button { padding-inline: var(--space-sm); }
+  /* Manual steps: icon-only buttons, and one-line commands that open in full when tapped (Copy always takes all of it). */
+  .agent-setup-list { gap: var(--space-xs); margin-block-start: calc(var(--space-xs) * -1); }
+  .agent-setup-list > li { gap: 0; }
+  .agent-setup-list__title { min-height: 44px; }
+  .agent-script-setup .agent-setup-list__title :is(.copy-button, .agent-setup-small-button) { width: 44px; min-height: 44px; margin-inline-end: calc(var(--space-sm) * -1); padding: 0; border: 0; background: transparent; color: var(--color-accent-text); box-shadow: none; }
+  .agent-setup-list__title :is(.copy-button, .agent-setup-small-button) > span { display: none; }
+  .agent-script-setup .agent-setup-list__title .button svg { width: 1.25rem; height: 1.25rem; }
+  .agent-script-setup .agent-setup-download { margin-block: var(--space-2xs) var(--space-sm); padding-inline: var(--space-sm); }
+  .agent-setup-list__wide { display: none; }
+  .agent-script-setup .agent-setup-list .code-surface pre { padding: var(--space-sm); }
+  .agent-script-setup .agent-setup-list .code-surface pre:not(:focus) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 }
 .maintenance-form .action-row { justify-content: flex-end; align-items: center; }
 .maintenance-form .action-row .button { padding-inline: var(--space-sm); font-size: var(--text-sm); }
@@ -4239,7 +4280,6 @@ h2, h3 { font-weight: 700; letter-spacing: -0.012em; }
 .agent-heartbeat-summary__header h2,
 .agent-setup-dialog-heading h2 { color: var(--color-header-title); }
 :is(.data-surface, .form-surface, .chart-surface, .agent-health-checks) > .section-heading p,
-.agent-setup-dialog-heading p,
 .agent-heartbeat-summary__state > span:not(.status) { color: var(--color-header-muted); }
 .agent-health-checks > .section-heading { padding-block-end: var(--space-md); }
 .agent-roster-surface .roster-toolbar { padding-block: var(--space-sm); }
@@ -4384,16 +4424,6 @@ h2, h3 { font-weight: 700; letter-spacing: -0.012em; }
 .agent-settings-panels .form-section__grid { grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); }
 .agent-settings-panels .form-section__grid > .field--wide { grid-column: auto; }
 
-/* Run Setup: Script Path (light top) and the one-line command it rewrites (dark bottom) in one card. */
-.agent-setup-command-card { min-width: 0; overflow: hidden; border: var(--rule-thin) solid var(--color-rule-strong); border-radius: var(--radius-md); }
-.agent-setup-command-card > .field { gap: var(--space-xs); padding: var(--space-md); background: var(--color-paper-2); }
-.agent-setup-command-card > .field input { background-color: var(--color-surface-raised); }
-.agent-setup-command-card > .field .field__help { min-height: 0; margin: 0; }
-/* Inside the card the two command views are flush rows separated by rules, styled like the other disclosures. */
-.agent-setup-command-card > .agent-setup-disclosure { border: 0; border-block-start: var(--rule-thin) solid var(--color-rule-strong); border-radius: 0; }
-.agent-setup-command-card > .agent-setup-disclosure > summary { border-radius: 0; }
-.agent-script-setup .agent-setup-command-card .code-surface { border-radius: var(--radius-md); }
-
 /* Any open modal locks the page behind it; the reserved gutter keeps the layout from shifting when the scrollbar hides. */
 html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 
@@ -4490,7 +4520,7 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .agent-setup-steps.wizard-steps li {
   --chevron: 0.85rem; --step-line: var(--color-rule); --step-fill: var(--color-paper-2);
   --arrow: polygon(0 0, calc(100% - var(--chevron)) 0, 100% 50%, calc(100% - var(--chevron)) 100%, 0 100%, var(--chevron) 50%);
-  position: relative; isolation: isolate; border: 0; border-radius: 0; background: var(--step-line); clip-path: var(--arrow);
+  position: relative; isolation: isolate; min-height: 3.2rem; border: 0; border-radius: 0; background: var(--step-line); clip-path: var(--arrow); padding-block: 0;
   padding-inline: calc(var(--chevron) + var(--space-sm)) calc(var(--chevron) + var(--space-xs));
 }
 .agent-setup-steps.wizard-steps li + li { margin-inline-start: calc(0.2rem - var(--chevron)); }

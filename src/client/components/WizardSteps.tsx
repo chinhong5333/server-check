@@ -2,10 +2,10 @@ import { Check, CircleCheck, type LucideIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 import { t } from "../i18n";
 
-export interface WizardStep { title: string; hint: string; icon?: LucideIcon }
+export interface WizardStep { title: string; hint?: string; icon?: LucideIcon }
 
 /**
- * Numbered progress for a multi-step modal; finished steps show a check. Shares the Agent Registered step styling.
+ * Numbered progress for a multi-step modal; finished steps show a check. Shares the Agent Register step styling.
  * `bar` draws one short segment per step with the current step named underneath, for narrow single-column modals.
  */
 export function WizardSteps({ steps, current, label, variant = "chevron" }: {
@@ -29,7 +29,7 @@ export function WizardSteps({ steps, current, label, variant = "chevron" }: {
     {steps.map((step, index) => <li key={step.title} aria-current={index === current ? "step" : undefined}
       data-state={index < current ? "done" : index === current ? "current" : "upcoming"}>
       <span className="agent-setup-steps__marker" aria-hidden="true">{index < current ? <Check /> : index + 1}</span>
-      <span className="agent-setup-steps__text"><strong>{step.title}</strong><small>{step.hint}</small></span>
+      <span className="agent-setup-steps__text"><strong>{step.title}</strong>{step.hint ? <small>{step.hint}</small> : null}</span>
     </li>)}
   </ol>;
 }

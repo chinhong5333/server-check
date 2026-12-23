@@ -107,7 +107,8 @@ const replacementInstallation = {
   script_filename: "server-check-atlas-web-renamed.sh",
   script: "#!/bin/sh\n# protected replacement\n",
   crontab_entry: "* * * * * /bin/sh '/root/server-check-atlas-web-renamed.sh'",
-  credential_shown_once: true as const
+  credential_shown_once: true as const,
+  install_link_ttl_minutes: 10
 };
 
 function renderAgentsPage(path = "/projects/project-1/agents") {
@@ -454,7 +455,7 @@ describe("project-scoped agents page", () => {
         }
       )
     );
-    expect(await screen.findByRole("dialog", { name: "Agent Registered" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Agent Register" })).toBeInTheDocument();
     expect(
       within(screen.getByRole("region", { name: "Notifications" })).getByRole("status")
     ).toHaveTextContent("Agent registered. Save the generated script.");
@@ -476,13 +477,12 @@ describe("project-scoped agents page", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Generate Script" }));
 
-    expect(await screen.findByRole("dialog", { name: "Agent Registered" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Agent Register" })).toBeInTheDocument();
     expect(document.querySelector(".agent-roster-surface")).not.toBeNull();
     const backButton = screen.getByRole("button", { name: "Close Agent Setup" });
-    expect(screen.queryByRole("textbox", { name: "Script Path" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Next: Run Setup" }));
-    expect(screen.getByLabelText("One-Line Setup Command")).toHaveTextContent("chmod 700 '/root/server-check-atlas-web-renamed.sh'");
-    expect(screen.getByRole("button", { name: "Copy Setup Command" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Script Path" })).toHaveValue("/root/server-check-atlas-web-renamed.sh");
+    expect(screen.getByRole("button", { name: "Generate Link" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Set Up Manually" })).toBeEnabled();
 
     fireEvent.click(backButton);
     expect(screen.getByRole("dialog", { name: "Leave the Access Secret Page?" })).toBeInTheDocument();
@@ -494,7 +494,7 @@ describe("project-scoped agents page", () => {
 
     holdToConfirm(screen.getByRole("button", { name: "Close Page And Return To Overview" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Operations Overview" })).toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Agent Registered" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Agent Register" })).not.toBeInTheDocument();
   });
 
   it("updates agent settings without rotating its secret", async () => {
@@ -605,7 +605,7 @@ describe("project-scoped agents page", () => {
       )
     );
     expect(await screen.findByRole("dialog", { name: "Access Secret Rotated" })).toBeInTheDocument();
-    expect(screen.getByText(/old secret revoked/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate Link" })).toBeEnabled();
     expect(
       within(screen.getByRole("region", { name: "Notifications" })).getByRole("status")
     ).toHaveTextContent("Access secret rotated. Install the replacement script.");

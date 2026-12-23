@@ -22,7 +22,7 @@ Recovery cancels unsent alerts for that incident, retains their Cancelled logs, 
 
 **Deployment:** stop all backend instances, build, run `npm run migrate` to apply `009_pending_alert_identity.sql`, and restart. Back up production before migration. Do not run the new collector against the old schema or mix old/new worker versions during rollout. Existing agent scripts remain compatible. Dedicated local MySQL integration (including concurrent collection) is in `tests/integration/retention.test.ts`; use the documented isolated `.env.test` command below, never production data.
 
-The sidebar gear opens the Settings workspace. Its individual pages are Telegram Management (`/settings/telegram`), Teams (`/settings/admins`), and Change Password (`/settings/password`). Teams displays member email, full-access role, and joined date; Add Admin opens the creation modal. The first two pages require admin access; signed-in operators can access only Change Password. `/settings` redirects to the first permitted settings page, and the old `/account` URL redirects to Change Password. Each page includes Back To Projects.
+The sidebar gear opens the Settings workspace. Its individual pages are Telegram Management (`/settings/telegram`), Agent Setup (`/settings/agent-setup`, how long a one-time install link works), Teams (`/settings/admins`), and Change Password (`/settings/password`). Teams displays member email, full-access role, and joined date; Add Admin opens the creation modal. Telegram Management and Agent Setup require Manage Global Settings, and Teams requires admin access; other signed-in operators can access only Change Password. `/settings` redirects to the first permitted settings page, and the old `/account` URL redirects to Change Password. Each page includes Back To Projects.
 
 - **Agent Detail → Telegram Delivery Log → Clear Pending Messages:** two confirmation steps cancel pending Telegram items for that agent only. Records remain visible as Cancelled; future alerts and other agents are unaffected. Messages already being sent may still arrive. The worker locks/rechecks a queued row before sending, so cancellation cannot be overwritten by a stale queue selection. Delivery is still at-least-once: an upstream timeout or a process/database failure after Telegram accepted a message can result in an uncertain delivery. Cancelled logs expire after 90 days under the retention policy.
 - **All Projects → Sort Projects:** drag the list or use its move buttons, then Save Order. Cancel discards the draft. The saved order is global for all users, up to 2000 projects. A stale list is rejected with a conflict; cancel and refresh before retrying. Existing projects initially retain alphabetical order; newly created projects appear ahead of manually ordered projects until the next save.
@@ -51,6 +51,7 @@ The backend runs cleanup on startup and every ten minutes. Retention is based on
 | Failed or cancelled Telegram deliveries | 90 days after their last update |
 | Resolved incidents | 90 days after resolution, and only after all linked deliveries are removed |
 | Audit events | 180 days |
+| One-time install links | Unused: until they expire. Used: 1 hour after expiry. The stored script is removed as soon as the link is used or replaced |
 | Open incidents and pending deliveries | Preserved; operator action may be required |
 
 Cleanup uses 500-row autocommitted batches, cycling between categories, with up to 100 rounds and a 30-second scheduling budget. An in-progress database statement may finish after the budget; it is not forcibly cancelled. Row-lock waits are limited to two seconds on the dedicated cleanup connection and restored afterward. A database-scoped advisory lock prevents concurrent cleanup across backend instances connected to the same MySQL server. No automatic OPTIMIZE, TRUNCATE, or deletion of recent data is performed.
@@ -123,7 +124,7 @@ The initial administrator script still creates an **Admin**. All existing admins
 | Permission | Allowed Features |
 |---|---|
 | View All Projects & Agents | All project/agent details, metrics, incidents, and delivery logs |
-| Manage Global Settings | Telegram settings, manual group link, chat lookup, and test sending |
+| Manage Global Settings | Telegram settings, manual group link, chat lookup, test sending, and the install link lifetime |
 | Create & Edit Projects | Create, rename, update settings, and sort projects |
 | Register & Edit Agents | Register agents with their first script, edit settings, and cancel pending Telegram items |
 | Delete Projects | Delete projects, including their contained agents through the existing confirmed workflow |
@@ -250,8 +251,13 @@ Discovery reads at most 100 pending updates, not the bot's complete membership l
 2. Create or select a project.
 3. Open the project **Overview** and choose **Register agent**.
 4. Enter the server name, server-local health API URL, RAM utilization threshold, storage utilization threshold, CPU-load threshold, heartbeat interval, and Telegram send interval. Health requests always use the fixed 30-second timeout.
-5. Generate and immediately save the one-time `.sh` script.
-6. Copy it to the monitored server, apply `chmod 700`, run it once, and add the generated crontab line.
+5. Generate the script, then choose its path on the server and one of two methods:
+   - **One-Line Install (recommended):** press **Generate Link** and paste the one command on the server. It downloads the script, replaces an old script at the same path, adds the cron job, and sends the first report. The link works once and expires after 10 minutes by default (Settings → Agent Setup, 1 to 1440 minutes).
+   - **Manual Setup:** download the `.sh` file, upload it yourself, and run the listed commands in order.
+
+Root is recommended. Another user works too, but some security checks then see less.
+
+Apply `030_agent_install_links.sql` with `npm run migrate` before starting this backend; it adds two empty tables, `agent_install_links` and `platform_settings`. The reverse proxy must forward `/install/<token>` to the backend, and `PUBLIC_BASE_URL` should use HTTPS because the downloaded script contains the agent's credential.
 
 The agent is one persistent shell file. Core monitoring requires no Node.js, npm, Python, container, daemon, `.env`, or companion module. It may use temporary lock/error files during a run, and removes them when it exits.
 
@@ -265,13 +271,13 @@ Apache monitoring is automatic. The generated agent checks `/opt/lampp/lampp` fi
 
 Each project owns an agent roster and can register multiple agents. Registering another agent adds it to the selected project without replacing or reconfiguring existing agents.
 
-Agents support create, read, update, explicit credential rotation, and delete from the project roster. Register, Edit, Rotate, and Delete open native popup modals with keyboard focus containment and focus restoration. Agent Register/Edit uses a compact two-row desktop layout that fits standard viewports without internal scrolling while retaining safe scrolling for small screens and browser zoom. Before an action completes, every modal ignores Escape and backdrop dismissal and closes only through its visible close button. The one-time access-secret result places Back to overview at the top and requires two confirmations before discarding the secret and generated script because they cannot be reopened. Updating settings preserves the existing credential and monitoring state. Because the Health API URL and heartbeat schedule are embedded in the installed script and crontab, operators must apply those values locally after changing them. Credential rotation is a separate confirmed action that revokes the old script and returns a one-time replacement. Deleting an agent requires modal confirmation, soft-removes it, revokes its credential immediately, closes its open incidents, and retains historical records.
+Agents support create, read, update, explicit credential rotation, and delete from the project roster. Register, Edit, Rotate, and Delete open native popup modals with keyboard focus containment and focus restoration. Agent Register/Edit uses a compact two-row desktop layout that fits standard viewports without internal scrolling while retaining safe scrolling for small screens and browser zoom. Before an action completes, every modal ignores Escape and backdrop dismissal and closes only through its visible close button. The one-time setup window closes with a held **Done Setup** button; closing it any other way requires two confirmations before discarding the secret and generated script because they cannot be reopened. Updating settings preserves the existing credential and monitoring state. Because the Health API URL and heartbeat schedule are embedded in the installed script and crontab, operators must apply those values locally after changing them. Credential rotation is a separate confirmed action that revokes the old script and returns a one-time replacement. Deleting an agent requires modal confirmation, soft-removes it, revokes its credential immediately, closes its open incidents, and retains historical records.
 
 Backoffice project scope is explicit in the URL: `/projects` is the login landing page and presents every active project as a status card with total agents and a health light. A card is green only when every registered agent is healthy, red when any agent is warning, critical, or stale, neutral while agents await their first report, and empty when none are registered. Project creation remains a name-only modal. `/projects/:project_id` is the merged monitoring and agent-management Overview. The former project Settings, Agents, and Incidents routes redirect to Overview. Agent Register/Edit owns monitoring thresholds, heartbeat timing, and the minimum delay between successful Telegram sends for that agent. Agent detail routes present the current agent status summary first, seven-day utilization graphs second, and tabbed Incident history or Telegram delivery history last. Each incident provides a read-only View Raw Log modal with the complete normalized incident record, parsed diagnostic details, and copy support.
 
 The Overview roster combines overall severity and probable cause under **Server state**. **Last heartbeat** compares the latest central receipt time with that agent's configured interval. When the deadline has passed, a red icon-and-text warning shows the interval that was exceeded. Application-probe history remains available on the agent detail page rather than competing with overall state in the roster.
 
-The global `/settings` page owns the single platform Telegram destination.
+The global `/settings` pages own the single platform Telegram destination and the install link lifetime.
 
 An incident record means the condition was detected and a notification was queued; it does not by itself prove Telegram accepted the message. The agent detail **Telegram delivery log** is the authoritative operator view for pending, sent, and permanently failed deliveries, including attempts, delivery time, next attempt, and the final error. A queued message that falls inside the agent's Telegram send interval is delayed rather than discarded.
 
@@ -322,6 +328,7 @@ Create `.env.test` from `.env.test.example` using a dedicated disposable local d
 - State-changing authenticated backoffice requests require CSRF-token validation.
 - Agent credentials are stored centrally only as SHA-256 hashes and shown in clear text once inside the generated script.
 - Agent creation and explicit credential-rotation responses use `Cache-Control: no-store`. Settings updates preserve the credential, while rotation and deletion revoke it. Secret-bearing scripts must remain owner-readable only (`chmod 700`).
+- A one-time install link serves the script without sign-in at `/install/<token>`. Only the token's hash is stored, and the script is encrypted with a key made from the token. The link works once, expires, and stops working when the secret is rotated or the agent is deleted.
 - Script generation validates URLs, never probes them centrally, applies shell-safe quoting, and never uses `eval`.
 
 ## Main routes
@@ -342,6 +349,10 @@ Create `.env.test` from `.env.test.example` using a dedicated disposable local d
 - `POST /api/v1/projects/:project_id/agent-installations`
 - `GET /api/v1/agents/:agent_id/history`
 - `GET /api/v1/agents/:agent_id/incidents`
+- `POST /api/v1/agents/:agent_id/install-links`
+- `GET /api/v1/agents/:agent_id/install-links/:link_id`
+- `GET|PATCH /api/v1/settings/agent-setup`
+- `GET /install/:token` — one-time script download, no sign-in
 - `POST /api/v1/agent/heartbeats`
 
 All backend routes and middleware carry synchronized JSDoc contracts in the source.

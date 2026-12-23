@@ -3,6 +3,7 @@ import {
   Activity,
   BellRing,
   KeyRound,
+  Link2,
   Users,
   ArrowLeftRight,
   LogOut,
@@ -130,7 +131,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <nav className="sidebar__nav" aria-label={t("Settings Navigation")}>
             <span className="sidebar__section-label">{t("Settings")}</span>
             {[
-              ...(hasPermission(user, "edit_global_settings") ? [{ to: "/settings/telegram", label: t("Telegram"), icon: BellRing }] : []),
+              ...(hasPermission(user, "edit_global_settings") ? [{ to: "/settings/telegram", label: t("Telegram"), icon: BellRing }, { to: "/settings/agent-setup", label: t("Agent Setup"), icon: Link2 }] : []),
               ...(user?.role === "admin" ? [{ to: "/settings/admins", label: t("Teams"), icon: Users }] : []),
               { to: "/settings/password", label: t("Change Password"), icon: KeyRound }
             ].map(({ to, label, icon: Icon }) => <NavLink key={to} to={to}

@@ -31,14 +31,17 @@ describe("retention cleanup", () => {
   it("uses approved age policies, safe deletion order, and protects open/pending records", async () => {
     await run();
     const deletes = execute.mock.calls.filter(([sql]) => sql.startsWith("DELETE"));
-    expect(deletes).toHaveLength(7);
-    expect(deletes.map(([, args]) => args[0])).toEqual([7, 7, 30, 90, 90, 90, 180].map(days => now - days * day));
+    expect(deletes).toHaveLength(9);
+    expect(deletes.map(([, args]) => args[0])).toEqual([7, 7, 30, 90, 90, 90, 180, 0, 1 / 24].map(days => now - days * day));
     for (const [sql] of deletes) expect(sql).toContain("LIMIT 500");
     expect(deletes[2][0]).toContain("status = 'sent'");
     expect(deletes[3][0]).toContain("status = 'failed'");
     expect(deletes[4][0]).toContain("status = 'cancelled'");
     expect(deletes[5][0]).toContain("status = 'resolved' AND NOT EXISTS");
     expect(deletes[5][0]).toContain("n.incident_id = incidents.id");
+    expect(deletes[7][0]).toContain("agent_install_links WHERE used_at IS NULL AND expires_at");
+    expect(deletes[8][0]).toContain("agent_install_links WHERE used_at IS NOT NULL AND expires_at");
+    expect(deletes[8][1]).toEqual([now - 3_600_000]);
     expect(query).toHaveBeenCalledWith("SET SESSION innodb_lock_wait_timeout = ?", [50]);
     expect(release).toHaveBeenCalledOnce();
     expect(RETENTION_INTERVAL_MS).toBe(600_000);
@@ -51,9 +54,9 @@ describe("retention cleanup", () => {
     });
     await run();
     const deletes = execute.mock.calls.filter(([sql]) => sql.startsWith("DELETE"));
-    expect(deletes).toHaveLength(10);
+    expect(deletes).toHaveLength(12);
     expect(deletes[6][0]).toContain("audit_events");
-    expect(deletes[7][0]).toContain("heartbeat_events");
+    expect(deletes[9][0]).toContain("heartbeat_events");
     expect(log.info).toHaveBeenCalledWith(expect.objectContaining({ deleted: expect.objectContaining({ heartbeats: 1501 }) }), "Retention cleanup completed");
   });
   it("skips all deletion when another connection owns the lock", async () => {

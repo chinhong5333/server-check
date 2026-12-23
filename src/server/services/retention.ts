@@ -20,7 +20,10 @@ const policies = [
   { name: "cancelled_deliveries", table: "notification_outbox", time: "updated_at", days: 90, condition: "status = 'cancelled' AND " },
   { name: "resolved_incidents", table: "incidents", time: "resolved_at", days: 90,
     condition: "status = 'resolved' AND NOT EXISTS (SELECT 1 FROM notification_outbox n WHERE n.incident_id = incidents.id) AND " },
-  { name: "audit_events", table: "audit_events", time: "created_at", days: 180, condition: "" }
+  { name: "audit_events", table: "audit_events", time: "created_at", days: 180, condition: "" },
+  // An unused install link goes with its script once it expires; a used one no longer holds the script and stays an hour for the open setup window.
+  { name: "expired_install_links", table: "agent_install_links", time: "expires_at", days: 0, condition: "used_at IS NULL AND " },
+  { name: "used_install_links", table: "agent_install_links", time: "expires_at", days: 1 / 24, condition: "used_at IS NOT NULL AND " }
 ] as const;
 
 /**

@@ -8,6 +8,7 @@ import { CreateProjectPage } from "./pages/CreateProjectPage";
 import { InstallAgentPage } from "./pages/InstallAgentPage";
 import { LoginPage } from "./pages/LoginPage";
 import { PlatformSettingsPage } from "./pages/PlatformSettingsPage";
+import { AgentSetupSettingsPage } from "./pages/AgentSetupSettingsPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { ProjectProvider } from "./projects/ProjectProvider";
 import { AccountPage } from "./pages/AccountPage";
@@ -75,6 +76,7 @@ function ProtectedApplication() {
           <Route path="/projects" element={<ProjectsPage />} />
           <Route path="/settings" element={<Navigate to={hasPermission(user, "edit_global_settings") ? "/settings/telegram" : "/settings/password"} replace />} />
           <Route path="/settings/telegram" element={hasPermission(user, "edit_global_settings") ? <PlatformSettingsPage /> : <Navigate to="/settings/password" replace />} />
+          <Route path="/settings/agent-setup" element={hasPermission(user, "edit_global_settings") ? <AgentSetupSettingsPage /> : <Navigate to="/settings/password" replace />} />
           <Route path="/settings/admins" element={user?.role === "admin" ? <AdminManagementPage /> : <Navigate to="/settings/password" replace />} />
           <Route path="/projects/new" element={hasPermission(user, "edit_project_settings") ? <CreateProjectPage /> : <Navigate to="/projects" replace />} />
           <Route path="/projects/:projectId" element={<InstallAgentPage />} />

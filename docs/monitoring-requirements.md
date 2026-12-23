@@ -66,9 +66,9 @@ Generating an installation must:
 - Record the owning project name and agent/server name in sanitized, single-line `# Project:` and `# Agent:` shell comments. These comments are informational only and must never be used for authentication, authorization, command construction, or central ownership lookup.
 - Auto-detect Apache without operator input: prefer the standard `/opt/lampp/lampp` controller for LAMPP/XAMPP, otherwise detect the `apache2` or `httpd` systemd unit. Report `unknown` when no supported manager can be identified.
 - Render the exact crontab entry that invokes the saved script at the agent's monitoring interval.
-- Provide separate keyboard-accessible actions to copy the script, download the `.sh` file, and copy the crontab entry.
+- Offer two install methods for the chosen script path: a one-line command that downloads the script through a one-time, expiring link, and a manual setup with the `.sh` download, script copy, and a separate copy action for each command.
 - Show the generated credential and secret-bearing script only during the installation flow. The page must not persist either in browser local storage and responses must use `Cache-Control: no-store`.
-- Place the Back to overview action before the one-time installation content. Leaving must use a two-step confirmation modal that explicitly states the access secret and generated script cannot be reopened after the page is closed.
+- Finish the setup window with a held Done Setup action. Leaving any other way must use a two-step confirmation modal that explicitly states the access secret and generated script cannot be reopened after the page is closed.
 - Provide an explicit credential rotation and script-regeneration path if the operator loses or exposes the script.
 - Allow project administrators to update an agent's canonical server name, monitoring thresholds, heartbeat interval, and Telegram send interval without rotating its credential, resetting current monitoring data, changing incident state, or changing the stored script URL. Retain the fixed 30-second timeout.
 - Keep Agent Register/Edit compact on standard desktop viewports: server details occupy the first row; three alert thresholds share one group on the second row; Heartbeat and Telegram alerts sit alongside that group. Preserve 44px controls and responsive stacking, with modal scrolling retained only for small screens, zoom, or unusually constrained viewport height.
@@ -102,7 +102,7 @@ npm start
 The agent has no npm, Node.js, Python, container, or package-install requirement. Its expected installation flow is:
 
 1. Generate the agent installation in the backoffice.
-2. Copy or download the generated `.sh` script to a chosen path on the monitored server.
+2. Recommended: generate the one-time link and paste the one-line command on the server; it performs the remaining steps. Otherwise download the generated `.sh` script and copy it to the chosen path on the monitored server.
 3. Restrict the script file to its operating-system owner, using permissions such as `chmod 700` because it contains an agent credential.
 4. Run the script once manually to verify its local health probe and central report.
 5. Add the exact generated entry to the appropriate crontab.
@@ -190,11 +190,11 @@ The canonical ingestion route will be `POST /api/v1/agent/heartbeats`.
 
 - Internal login only; no self-service signup.
 - Use `/projects` as the global collection. Project workspaces use canonical nested routes for the merged Overview and agent detail; project ownership must not depend on a hidden global selector or query string. The former project Settings, Agents, and Incidents routes redirect to Overview.
-- Use `/settings` as the global administrator-only Setting page for the platform Telegram destination.
+- Use `/settings` for the global administrator-only settings: the platform Telegram destination and the install link lifetime.
 - The default Projects screen displays existing project information and provides `Create project`, `Rename project`, and double-confirmed `Delete project` actions. Create and Rename open modals over the project list, focus Project name, ignore Escape and backdrop dismissal, close only through their visible close buttons before submission, and restore focus to the triggering action. Renaming updates only the display name and preserves the stable project ID, slug, agents, history, and configuration. The former `/projects/new` URL redirects to `/projects`.
 - Project-card names must remain on exactly one line. Names truncate with an ellipsis when space is exhausted, keep the complete accessible heading text, and expose the full value through the native title disclosure. Folder icons, names, and health badges remain aligned without moving the card actions.
 - Project-scoped Overview with the agent count, open-incident count, unhealthy servers first, and one diagnostic server roster.
-- The merged Overview owns the repeatable agent registration action, selected-project agent count, validated inputs, one-time secret presentation, script preview, `.sh` download, script copy, crontab copy, history, Edit, and Delete actions.
+- The merged Overview owns the repeatable agent registration action, selected-project agent count, validated inputs, one-time secret presentation, one-time install link, script preview, `.sh` download, script and command copy, history, Edit, and Delete actions.
 - Open agent registration in a native modal that traps focus, ignores Escape and backdrop dismissal, closes only through its visible close button, and restores focus to the Register Agent button. The settings stage excludes Server Health API URL and advances to a dedicated Generate Agent Script stage that requests the URL before the agent is created.
 - Agent roster actions for reading Agent Detail, editing non-script configuration without secret rotation, generating a replacement script through confirmed credential rotation with a required health URL, and confirmed deletion with immediate credential revocation. The arrow action uses `View Agent Detail` for its tooltip and a project-specific accessible label. Edit, rotation, and Delete use native popup modals that trap focus, ignore Escape and backdrop dismissal, close only through their visible close buttons before completion, and restore focus to the originating row action.
 - Agent Detail displays Latest Script Configuration with the Server Health API URL recorded for the current generated script, followed by aligned seven-day RAM Utilization, Storage Utilization, CPU Load, and Health Latency graphs. Every graph header displays the newest valid metric as a directly labelled Latest Value using the metric's standard percentage, ratio, or latency format.

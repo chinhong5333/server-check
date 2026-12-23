@@ -22,7 +22,7 @@ An incident appearing in history means Server Monitor detected the condition and
 
 1. Open the affected project and choose **Rotate access secret** for the agent.
 2. Confirm rotation to revoke the current credential and generate a one-time replacement script.
-3. Replace the server script, retain `chmod 700`, and replace the crontab entry when its filename changed.
+3. Use the same script path as before and paste the one-line install command on the server, or follow Manual Setup. If the path changed, remove the old script and its crontab entry yourself.
 4. Confirm a new heartbeat and check the audit log. The previous script must fail authentication.
 
 Choosing **Edit** and saving agent settings does not rotate the access secret. If the Health API URL or heartbeat interval changes, apply the matching URL in the installed script and schedule in crontab.
