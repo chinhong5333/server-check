@@ -2,18 +2,20 @@ import { hasPermission } from "../../shared/permissions";
 import {
   Activity,
   BellRing,
+  FolderKanban,
   KeyRound,
   Link2,
   Users,
   ArrowLeftRight,
   LogOut,
   Menu,
+  Server,
   Settings,
   WifiOff,
   X
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, matchPath, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { useProjects } from "../projects/ProjectProvider";
 import { useMediaQuery } from "../hooks/useMediaQuery";
@@ -40,6 +42,8 @@ function initials(value: string): string {
 export function AppShell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const inSettings = pathname === "/settings" || pathname.startsWith("/settings/");
+  const insideProject = pathname !== "/projects/new"
+    && ["/projects/:projectId", "/projects/:projectId/agents/:agentId", "/agents/:agentId"].some((path) => matchPath(path, pathname));
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -106,6 +110,17 @@ export function AppShell({ children }: { children: ReactNode }) {
             <small>{t("Internal Operations")}</small>
           </span>
         </NavLink>
+
+        {hasPermission(user, "view_projects") && !insideProject ? (
+          <nav className="sidebar__nav" aria-label={t("Views")}>
+            {[
+              { to: "/projects", label: t("Project View"), icon: FolderKanban },
+              { to: "/agent-view", label: t("Agent View"), icon: Server }
+            ].map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end
+              className={({ isActive }) => `nav-link${isActive ? " nav-link--active" : ""}`}
+              onClick={() => setMenuOpen(false)}><Icon aria-hidden="true" /><span>{label}</span></NavLink>)}
+          </nav>
+        ) : null}
 
         {selectedProject ? (
           <Link

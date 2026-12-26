@@ -367,6 +367,26 @@ export interface ProjectAgentPreview {
   maintenance?: MaintenanceIndicator | null;
 }
 
+/** One agent in the Agent View list and its exported status image. */
+export interface AgentDirectoryEntry {
+  id: string;
+  server_name: string;
+  status: AgentStatus;
+  probable_cause: string | null;
+  last_heartbeat_at: number | null;
+  /** Includes inherited project maintenance; active takes priority over scheduled. */
+  maintenance: MaintenanceIndicator | null;
+}
+
+/** A project that has agents, in the saved project order. */
+export interface AgentDirectoryProject {
+  id: string;
+  name: string;
+  /** The project's own window only; an agent-only window shows on that agent. */
+  maintenance: MaintenanceIndicator | null;
+  agents: AgentDirectoryEntry[];
+}
+
 export interface MaintenanceIndicator {
   status: "scheduled" | "active";
   scope: "project" | "agent";

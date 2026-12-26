@@ -2,9 +2,11 @@ import { Router, type Request } from "express";
 import type { RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
 import { agentHealthSnapshotSchema, databaseHealthSchema, type LastAliveDatabaseHealth } from "../../shared/contracts.js";
-import { AGENT_CAUSE_SQL, AGENT_STATUS_SQL } from "../services/agent-status.js";
+import { AGENT_CAUSE_SQL, AGENT_STATUS_SQL, statusOrderSql } from "../services/agent-status.js";
 import { readAgentChecks } from "../services/check-configuration.js";
+import { preferredMaintenance, readMaintenanceIndicators } from "../services/maintenance.js";
 import type {
+  AgentDirectoryProject,
   AgentIncidentLog,
   AgentLatestResources,
   CapacitySnapshot,
@@ -56,6 +58,18 @@ interface AgentRow extends RowDataPacket {
   latest_storage_available_bytes: string | null;
   latest_storage_mount_point: string | null;
   latest_database_health_json: unknown;
+}
+
+interface AgentDirectoryRow extends RowDataPacket {
+  id: string;
+  public_id: string;
+  server_name: string;
+  status: AgentSummary["status"];
+  probable_cause: string | null;
+  last_heartbeat_at: string | null;
+  project_id: string;
+  project_public_id: string;
+  project_name: string;
 }
 
 interface LastAliveDatabaseRow extends RowDataPacket {
@@ -146,6 +160,49 @@ export function createAgentsRouter(config: AppConfig): Router {
   const router = Router();
   router.use(authenticate(config));
   router.use(requirePermission("view_projects"));
+
+  /**
+   * GET /api/v1/agents
+   * Lists every active agent grouped by project, for the Agent View. Projects keep their saved order and are left out
+   * when they have no agents; agents are ordered by severity, then name.
+   * Authorization: full admin or a sub-admin with view_projects.
+   * @param {Request} request Authenticated request; body and query must be empty.
+   * @param {import("express").Response<AgentDirectoryProject[]>} response Projects with their agents' status, probable cause, last heartbeat (Unix milliseconds or null) and maintenance.
+   * @returns {Promise<void>} Resolves after agent and maintenance lookup.
+   */
+  router.get(
+    "/",
+    asyncHandler(async (request, response) => {
+      emptyQuerySchema.parse(request.query);
+      emptyQuerySchema.parse(request.body ?? {});
+      const [rows] = await getPool(config).query<AgentDirectoryRow[]>(
+        `SELECT a.id, a.public_id, a.server_name, ${AGENT_STATUS_SQL} AS status, ${AGENT_CAUSE_SQL} AS probable_cause,
+                a.last_heartbeat_at, p.id AS project_id, p.public_id AS project_public_id, p.name AS project_name
+         FROM agents a
+         INNER JOIN projects p ON p.id = a.project_id AND p.is_delete = 0
+         WHERE a.is_delete = 0
+         ORDER BY p.sort_order ASC, p.name ASC, p.id ASC, ${statusOrderSql(AGENT_STATUS_SQL)}, a.server_name ASC`
+      );
+      const maintenance = await readMaintenanceIndicators(getPool(config), [...new Set(rows.map((row) => String(row.project_id)))], Date.now());
+      const projects = new Map<string, AgentDirectoryProject>();
+      for (const row of rows) {
+        const projectId = String(row.project_id);
+        const inherited = maintenance.inherited.get(projectId) ?? null;
+        const project = projects.get(projectId)
+          ?? { id: row.project_public_id, name: row.project_name, maintenance: inherited, agents: [] };
+        project.agents.push({
+          id: row.public_id,
+          server_name: row.server_name,
+          status: row.status,
+          probable_cause: row.probable_cause,
+          last_heartbeat_at: row.last_heartbeat_at === null ? null : Number(row.last_heartbeat_at),
+          maintenance: preferredMaintenance(inherited, maintenance.agents.get(String(row.id)) ?? null)
+        });
+        projects.set(projectId, project);
+      }
+      response.status(200).json([...projects.values()]);
+    })
+  );
 
   /**
    * GET /api/v1/agents/:agent_id/history

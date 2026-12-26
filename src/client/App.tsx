@@ -4,6 +4,7 @@ import { hasPermission } from "../shared/permissions";
 import { useAuth } from "./auth/AuthProvider";
 import { AppShell } from "./components/AppShell";
 import { ErrorState, PageSkeleton } from "./components/Feedback";
+import { AgentViewPage } from "./pages/AgentViewPage";
 import { CreateProjectPage } from "./pages/CreateProjectPage";
 import { InstallAgentPage } from "./pages/InstallAgentPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -74,6 +75,7 @@ function ProtectedApplication() {
           <Route path="/account" element={<Navigate to="/settings/password" replace />} />
           <Route path="/settings/password" element={<AccountPage />} />
           <Route path="/projects" element={<ProjectsPage />} />
+          <Route path="/agent-view" element={<AgentViewPage />} />
           <Route path="/settings" element={<Navigate to={hasPermission(user, "edit_global_settings") ? "/settings/telegram" : "/settings/password"} replace />} />
           <Route path="/settings/telegram" element={hasPermission(user, "edit_global_settings") ? <PlatformSettingsPage /> : <Navigate to="/settings/password" replace />} />
           <Route path="/settings/agent-setup" element={hasPermission(user, "edit_global_settings") ? <AgentSetupSettingsPage /> : <Navigate to="/settings/password" replace />} />
