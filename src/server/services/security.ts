@@ -121,6 +121,8 @@ export interface SecurityState {
   known_ports: number[] | null;
   /** New network ports waiting for confirmation, with how many reports in a row showed them. */
   pending_ports: Record<string, number>;
+  /** True when the first list was already full: ports it left out may have been open before monitoring started. Unset until the first list. */
+  ports_full_at_start?: boolean;
   /** The one to answer next, then the last one answered, so a lost response or a full disk is not an alarm. */
   challenges: string[];
   /** True once the agent has answered a challenge; an agent that can never save one is not an alarm. */
@@ -191,7 +193,8 @@ export function mergeEventDetails(previous: unknown, next: Record<string, unknow
   return merged;
 }
 
-async function recordSecurityEvent(connection: PoolConnection, agent: AgentIdentity, type: SecurityEventType,
+/** Opens a security alert, or adds to the open one of that type; the caller holds the agent lock. */
+export async function recordSecurityEvent(connection: PoolConnection, agent: AgentIdentity, type: SecurityEventType,
   probableCause: string, details: Record<string, unknown>, now: number): Promise<void> {
   const [rows] = await connection.execute<RowDataPacket[]>(
     "SELECT details_json FROM incidents WHERE agent_id = ? AND incident_type = ? AND status = 'open' AND is_delete = 0 LIMIT 1",
@@ -247,7 +250,7 @@ function forgetOffChecks(state: SecurityState, checks: SecurityChecks, now: numb
   }
   if (!checks.ssh_logins) state.last_login_at = Math.max(state.last_login_at ?? 0, now);
   if (!checks.listening_ports) {
-    state.listening_ports = null; state.known_ports = null; state.pending_ports = {};
+    state.listening_ports = null; state.known_ports = null; state.pending_ports = {}; state.ports_full_at_start = undefined;
   }
   if (!checks.watched_files) {
     state.watched_files = null; state.missing_files = {};
@@ -328,8 +331,11 @@ function checkPorts(state: SecurityState, addresses: string[]): string[] {
   // A running server always listens somewhere, so an empty list means the agent could not read it this time.
   if (addresses.length === 0) return [];
   const current = networkPorts(addresses);
-  // At the cap, a port can appear only because another one left the list.
-  const learn = state.known_ports === null ? state.listening_ports ?? addresses : (state.listening_ports?.length ?? 0) >= PORT_CAP ? addresses : [];
+  const last = state.listening_ports ?? addresses, full = last.length >= PORT_CAP;
+  state.ports_full_at_start ??= full;
+  // On a server with more ports than fit in the list, one can appear only because another left. A list that fills up later is
+  // full of new ports, so those do alert: otherwise 60 open ports at once would hide a backdoor among them.
+  const learn = state.known_ports === null ? last : state.ports_full_at_start && full ? addresses : [];
   const known = new Set([...(state.known_ports ?? []), ...networkPorts(learn).keys()]);
   const pending: Record<string, number> = {};
   const opened: string[] = [];
@@ -499,6 +505,9 @@ async function listAlertedLoginIps(connection: PoolConnection, agentInternalId: 
   });
 }
 
+/** More login IPs than a server really has. Every report reads the whole list, so without a limit made-up logins would slow it down. */
+const LOGIN_IP_CAP = 1000;
+
 /** Deploys of the last day. Each login is judged once, in the first report that carries it, so older ones are no longer needed. */
 async function listDeployLogins(connection: PoolConnection, now: number): Promise<DeployLogin[]> {
   const [rows] = await connection.execute<RowDataPacket[]>(
@@ -527,6 +536,11 @@ export async function processSecurityReport(connection: PoolConnection, agent: A
   const evaluation = evaluateSecurityReport(readSecurityState(stateValue), report, scriptBody, loginIps, now, undefined, alertedIps, deployLogins,
     readSecurityChecks(agentRows[0]?.security_checks_json ?? null));
   for (const update of evaluation.loginIpUpdates) await upsertLoginIp(connection, agent, update, now);
+  const excessIps = new Set([...loginIps.keys(), ...evaluation.loginIpUpdates.map((update) => update.ip)]).size - LOGIN_IP_CAP;
+  // The IPs seen longest ago make room. One that a person decided on always stays.
+  if (excessIps > 0) await connection.execute(
+    `DELETE FROM agent_login_ips WHERE agent_id = ? AND is_delete = 0 AND status <> 'safe' AND reviewed_at IS NULL
+     ORDER BY last_seen_at, id LIMIT ${excessIps}`, [agent.agentInternalId]);
   for (const event of evaluation.events) {
     await recordSecurityEvent(connection, agent, event.type, event.probableCause, event.details, now);
   }

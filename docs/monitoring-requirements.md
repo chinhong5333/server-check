@@ -38,6 +38,8 @@ Telegram Alerts presents two independent, full-width form sections without separ
 
 Telegram issue-alert rate limiting is scoped to one agent and one issue type even though the destination is platform-scoped. After a successful issue alert, later queued alerts of the same issue type for the same agent must wait until that agent's `telegram_alert_cooldown_seconds` interval expires. An alert for a different issue type on the same agent is not held back by it. Delayed messages remain pending and are not discarded. Only a successful Telegram API response advances the cooldown; failed attempts retain the existing bounded retry and backoff behavior.
 
+Each agent has at most one waiting message per issue type; a repeat updates it with the newest details. Issue alerts go before recoveries. Among them, the agent that has waited longest since its last message goes first, so one server with many alerts cannot hold up the others.
+
 Every queued issue alert is held for a fixed 90-second confirmation window before Telegram delivery. The incident still opens at once and is visible in the admin panel. If the condition clears inside the window, the pending alert is cancelled and neither the issue nor its recovery is sent. This hold is a delivery rule only; it does not change the heartbeat deadline or any threshold.
 
 ## Backoffice agent script generator
@@ -64,7 +66,7 @@ Generating an installation must:
 - Create a unique agent credential and bind it to that agent and project.
 - Render a complete, self-contained `.sh` script containing the normalized health API URL, central ingestion URL, agent identifier, credential, configured timeouts, monitoring logic, and agent version.
 - Record the owning project name and agent/server name in sanitized, single-line `# Project:` and `# Agent:` shell comments. These comments are informational only and must never be used for authentication, authorization, command construction, or central ownership lookup.
-- Auto-detect Apache without operator input: prefer the standard `/opt/lampp/lampp` controller for LAMPP/XAMPP, otherwise detect the `apache2` or `httpd` systemd unit. Report `unknown` when no supported manager can be identified.
+- Auto-detect Apache without operator input: prefer LAMPP/XAMPP when `/opt/lampp/lampp` exists and read its state from the running `httpd` program, never by running a LAMPP file as root; otherwise detect the `apache2` or `httpd` systemd unit. Report `unknown` when no supported manager can be identified.
 - Render the exact crontab entry that invokes the saved script at the agent's monitoring interval.
 - Offer two install methods for the chosen script path: a one-line command that downloads the script through a one-time, expiring link, and a manual setup with the `.sh` download, script copy, and a separate copy action for each command.
 - Show the generated credential and secret-bearing script only during the installation flow. The page must not persist either in browser local storage and responses must use `Cache-Control: no-store`.
@@ -72,7 +74,7 @@ Generating an installation must:
 - Provide an explicit credential rotation and script-regeneration path if the operator loses or exposes the script.
 - Allow project administrators to update an agent's canonical server name, monitoring thresholds, heartbeat interval, and Telegram send interval without rotating its credential, resetting current monitoring data, changing incident state, or changing the stored script URL. Retain the fixed 30-second timeout.
 - Keep Agent Register/Edit compact on standard desktop viewports: server details occupy the first row; three alert thresholds share one group on the second row; Heartbeat and Telegram alerts sit alongside that group. Preserve 44px controls and responsive stacking, with modal scrolling retained only for small screens, zoom, or unusually constrained viewport height.
-- Keep credential rotation as a separate confirmed replacement-script action. Rotation must require and validate Server Health API URL, prefill the latest stored value in the backoffice, atomically record the URL used by the new script, invalidate the previous script, reset current agent observations, close open incidents, cancel pending notifications, and return the replacement script only once with `Cache-Control: no-store`.
+- Keep credential rotation as a separate confirmed replacement-script action. Rotation must require and validate Server Health API URL, prefill the latest stored value in the backoffice, atomically record the URL used by the new script, invalidate the previous script, reset current agent observations, close open incidents and cancel their pending notifications except for security alerts (those stay open until acknowledged), and return the replacement script only once with `Cache-Control: no-store`.
 - Allow project administrators to delete an agent through explicit confirmation. Deletion must soft-delete the agent, revoke its credential immediately, resolve open incidents, cancel pending notifications, and retain historical telemetry.
 - Record an internal audit event when an installation is generated, rotated, revoked, or downloaded.
 
@@ -162,6 +164,7 @@ The canonical ingestion route will be `POST /api/v1/agent/heartbeats`.
 - A non-empty invalid telemetry payload still proves agent connectivity after authentication, but it does not update `last_metrics_at` or create a metric sample. The API must return a clear telemetry validation error and record the validation failure for operators.
 - A reported unhealthy health probe still counts as valid telemetry when its fields satisfy the schema. “Unhealthy application” is a monitored result, not a malformed payload.
 - Failed authentication and unknown, revoked, or deleted agents do not count as heartbeats.
+- An agent may send 10 requests a minute, counted after authentication. More get status 429, do not count as heartbeats, are not saved, and open the `report_flood` security alert.
 - Heartbeat freshness and telemetry freshness are separate states. The dashboard must be able to show “agent online, telemetry stale or invalid.”
 - The heartbeat deadline is `last_heartbeat_at + heartbeat_interval_seconds`.
 - Every accepted heartbeat immediately resets the deadline to one complete interval from its central receive time.
@@ -255,7 +258,7 @@ Canonical authentication routes are:
 20. A user logs out or an administrator revokes a session: the matching `sid` is rejected even if the signed JWT has not yet expired.
 21. A JWT has a disallowed algorithm, invalid signature, wrong issuer or audience, missing required claim, expired timestamp, or revoked session identifier: the API rejects it.
 22. An agent create or update request contains `health_request_timeout_seconds`: strict validation rejects the caller-controlled field. Accepted requests always persist and generate the internal 30-second timeout.
-23. A generated agent runs on LAMPP/XAMPP: it checks `/opt/lampp/lampp` without requiring an Apache service-name input. On a non-LAMPP host it detects `apache2` or `httpd` through systemd; no supported manager produces `unknown`, not a false inactive result.
+23. A generated agent runs on LAMPP/XAMPP: it finds `/opt/lampp/lampp`, without running it and without requiring an Apache service-name input. On a non-LAMPP host it detects `apache2` or `httpd` through systemd; no supported manager produces `unknown`, not a false inactive result.
 24. An authenticated operator keeps Projects, Operations overview, or Agent history open: visible data refreshes every five seconds without replacing the current screen with a loading skeleton. Polling pauses while the browser tab is hidden, resumes on the next interval after it becomes visible, and never overlaps requests from the same resource.
 25. Every standalone interface label uses Title Case, including page and section headings, form labels, buttons, links, tooltips, accessible control names, metric labels, status badges, tabs, table headers, and collection/section counts. Only complete descriptive sentences, toast and validation sentences, helper copy, and raw API diagnostic values retain sentence case.
 

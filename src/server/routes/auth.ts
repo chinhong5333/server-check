@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Router, type Request } from "express";
 import { readPermissions } from "../../shared/permissions.js";
 import rateLimit from "express-rate-limit";
-import type { RowDataPacket } from "mysql2/promise";
+import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 import {
   loginBodySchema,
   changePasswordBodySchema,
@@ -13,21 +13,19 @@ import type { AppConfig } from "../config.js";
 import { getPool, withTransaction } from "../db.js";
 import { AppError, asyncHandler } from "../errors.js";
 import { authenticate } from "../middleware/auth.js";
+import { announceAccountLock, recordFailedLogin, type AccountLock, type FailedLoginCause, type LoginUser } from "../services/login-protection.js";
+import { spendTwoFactorCode, type TwoFactorUser } from "../services/two-factor.js";
 import { requireCsrf } from "../middleware/csrf.js";
 import { csrfTokenForSession, hashPassword, sha256, verifyPassword } from "../security/crypto.js";
 import { clearSessionCookie, issueSessionJwt, setSessionCookie } from "../security/jwt.js";
 
-interface UserRow extends RowDataPacket {
-  id: string;
-  public_id: string;
+interface UserRow extends RowDataPacket, LoginUser, TwoFactorUser {
   email: string;
   password_hash: string;
   role: "admin" | "operator" | "sub_admin";
   permissions_json: unknown;
-  is_disabled: number;
   must_change_password: number;
-  failed_login_count: number;
-  locked_until: string | null;
+  two_factor_enabled_at: string | null;
 }
 
 const genericLoginError = new AppError(
@@ -41,6 +39,8 @@ export function createAuthRouter(config: AppConfig): Router {
   const loginLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 10,
+    // A two-factor sign-in takes two requests; not counting the one that succeeds keeps the same allowance for everyone.
+    skipSuccessfulRequests: true,
     standardHeaders: "draft-8",
     legacyHeaders: false,
     message: {
@@ -54,12 +54,13 @@ export function createAuthRouter(config: AppConfig): Router {
   /**
    * POST /api/v1/auth/login
    * Authenticates an internal user and creates a revocable JWT-backed session.
-   * @param {Request<{}, {}, {email: string, password: string, remember_session?: boolean}>} request Express request with canonical body.email, body.password, and optional body.remember_session fields.
+   * @param {Request<{}, {}, {email: string, password: string, remember_session?: boolean, two_factor_code?: string}>} request Express request with canonical body.email, body.password, and optional body.remember_session and body.two_factor_code fields.
    * @param {string} request.body.email Internal account email address.
    * @param {string} request.body.password Internal account password.
    * @param {boolean} [request.body.remember_session=false] Persists the revocable session cookie for seven days when true.
+   * @param {string} [request.body.two_factor_code] Authenticator or recovery code. Needed when the account has two-factor sign-in on: without it a correct password answers 401 two_factor_required.
    * @param {import("express").Response<SessionResponse>} response Express response that sets the HttpOnly session cookie.
-   * @returns {Promise<void>} Resolves after the session and audit event are persisted.
+   * @returns {Promise<void>} Resolves after the session and audit event are persisted. Every failure is audited, and a lock is also sent to Telegram.
    */
   router.post(
     "/login",
@@ -68,7 +69,7 @@ export function createAuthRouter(config: AppConfig): Router {
       const body = loginBodySchema.parse(request.body);
       const email = body.email.toLowerCase();
       const [rows] = await getPool(config).execute<UserRow[]>(
-        `SELECT id, public_id, email, password_hash, role, permissions_json, is_disabled, must_change_password, failed_login_count, locked_until
+        `SELECT id, public_id, email, password_hash, role, permissions_json, is_disabled, must_change_password, locked_until
          FROM internal_users
          WHERE email = ? AND is_delete = 0
          LIMIT 1`,
@@ -76,21 +77,22 @@ export function createAuthRouter(config: AppConfig): Router {
       );
       const user = rows[0];
       const now = Date.now();
+      const isBlocked = (row: UserRow) => Number(row.is_disabled) === 1 || Boolean(row.locked_until && Number(row.locked_until) > now);
+      const saveFailure = (connection: PoolConnection, lockedUser: UserRow | undefined, cause: FailedLoginCause) =>
+        recordFailedLogin(connection, { user: lockedUser, email, ipAddress: request.ip ?? null, cause, now });
+      // Not awaited: a slow Telegram reply must not delay the answer or show that this attempt locked the account.
+      const announce = (lock: AccountLock | null) => {
+        if (lock) void announceAccountLock(config, lock).catch(() => request.log?.warn("The account lock alert could not be sent to Telegram"));
+      };
 
-      if (!user || Number(user.is_disabled) === 1 || (user.locked_until && Number(user.locked_until) > now)) {
-        throw genericLoginError;
-      }
-
-      const validPassword = await verifyPassword(body.password, user.password_hash);
-      if (!validPassword) {
-        const attempts = Number(user.failed_login_count) + 1;
-        const lockedUntil = attempts >= 5 ? now + 15 * 60 * 1000 : null;
-        await getPool(config).execute(
-          `UPDATE internal_users
-           SET failed_login_count = ?, locked_until = ?, updated_at = ?
-           WHERE id = ?`,
-          [attempts >= 5 ? 0 : attempts, lockedUntil, now, user.id]
-        );
+      // Runs for every email, before any other check, so unknown, disabled and locked accounts take as long to answer as a wrong password.
+      const validPassword = await verifyPassword(body.password, user?.password_hash ?? null);
+      if (!user || !validPassword || isBlocked(user)) {
+        announce(await withTransaction(config, async (connection) => {
+          const [lockedUsers] = await connection.execute<UserRow[]>(
+            "SELECT id, public_id, is_disabled, failed_login_count, locked_until FROM internal_users WHERE email = ? AND is_delete = 0 FOR UPDATE", [email]);
+          return saveFailure(connection, lockedUsers[0], "wrong_password");
+        }));
         throw genericLoginError;
       }
 
@@ -102,13 +104,39 @@ export function createAuthRouter(config: AppConfig): Router {
       const expiresAt = now + sessionDurationSeconds * 1000;
       const userAgentHash = request.get("user-agent") ? sha256(request.get("user-agent")!) : null;
 
-      await withTransaction(config, async (connection) => {
+      // Failures are returned, not thrown, so their audit rows and lock counters are committed.
+      const failure = await withTransaction(config, async (connection): Promise<{ error: AppError; lock: AccountLock | null } | null> => {
         const [currentUsers] = await connection.execute<UserRow[]>(
-          "SELECT password_hash, is_disabled FROM internal_users WHERE id = ? AND is_delete = 0 FOR UPDATE",
+          `SELECT password_hash, id, public_id, is_disabled, failed_login_count, locked_until,
+                  two_factor_secret_encrypted, two_factor_enabled_at, two_factor_last_step
+           FROM internal_users WHERE id = ? AND is_delete = 0 FOR UPDATE`,
           [user.id]
         );
-        if (!currentUsers[0] || Number(currentUsers[0].is_disabled) === 1 || currentUsers[0].password_hash !== user.password_hash) {
-          throw genericLoginError;
+        const current = currentUsers[0];
+        if (!current || isBlocked(current) || current.password_hash !== user.password_hash) {
+          return { error: genericLoginError, lock: await saveFailure(connection, current, "wrong_password") };
+        }
+        if (current.two_factor_enabled_at) {
+          if (!body.two_factor_code) {
+            // Kept in the audit trail: a prompt that no sign-in follows means someone else may know the password.
+            await connection.execute(
+              `INSERT INTO audit_events
+                (user_id, project_id, action, entity_type, entity_id, metadata_json,
+                 created_at, updated_at, is_delete)
+               VALUES (?, NULL, 'auth.two_factor_required', 'internal_user', ?, ?, ?, ?, 0)`,
+              [user.id, user.public_id, JSON.stringify({ ip_address: request.ip ?? null }), now, now]
+            );
+            return { error: new AppError(401, "two_factor_required", "Enter the code from your authenticator app."), lock: null };
+          }
+          if (!await spendTwoFactorCode(connection, config, current, body.two_factor_code, now)) {
+            const lock = await saveFailure(connection, current, "wrong_two_factor_code");
+            return {
+              error: lock
+                ? new AppError(401, "account_locked", "Too many incorrect codes. Try again in 15 minutes.")
+                : new AppError(401, "two_factor_invalid", "That code is incorrect or was already used. Enter a new code."),
+              lock
+            };
+          }
         }
         await connection.execute(
           `INSERT INTO user_sessions
@@ -150,7 +178,12 @@ export function createAuthRouter(config: AppConfig): Router {
             now
           ]
         );
+        return null;
       });
+      if (failure) {
+        announce(failure.lock);
+        throw failure.error;
+      }
 
       const jwt = await issueSessionJwt(config, {
         sub: user.public_id,

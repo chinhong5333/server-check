@@ -56,8 +56,8 @@ describe("Agent View", () => {
     expect(within(views).getByRole("link", { name: "Agent View" })).toHaveAttribute("aria-current", "page");
     expect(within(views).getByRole("link", { name: "Project View" })).not.toHaveAttribute("aria-current");
     const shop = screen.getByRole("region", { name: "Shop" });
-    expect(within(shop).getByText("2 agents · 1 needs attention")).toBeInTheDocument();
-    expect(within(shop).getByRole("link", { name: "shop-api Critical nginx is inactive —" })).toHaveAttribute("href", "/projects/p1/agents/shop-api");
+    for (const count of ["1 Critical", "1 Healthy"]) expect(within(shop).getByText(count)).toBeInTheDocument();
+    expect(within(shop).getByRole("link", { name: "shop-api Critical nginx is inactive Never Reported" })).toHaveAttribute("href", "/projects/p1/agents/shop-api");
   });
 
   it.each([

@@ -87,6 +87,16 @@ describe("Security Checks C2 layout", () => {
     expect(within(access).queryByText(/^Learning the IPs/)).not.toBeInTheDocument();
   });
 
+  it("turns the Self-Check card red while a server sends too many reports, although its script is unchanged", async () => {
+    const flood = { id: "r1", incident_type: "report_flood" as const, severity: "critical" as const, probable_cause: "", opened_at: now, updated_at: now, details: { source_ips: ["203.0.113.7"] } };
+    apiFetch.mockResolvedValue({ ...security, open_events: [flood] });
+    render(<ToastProvider><AgentSecurity agentId={agentId} canManage /></ToastProvider>);
+    const selfCheck = await screen.findByRole("region", { name: "Agent Self-Check" });
+    expect(selfCheck).toHaveClass("agent-security__check--critical");
+    expect(within(selfCheck).getByText("Unchanged")).toBeInTheDocument();
+    expect(within(selfCheck).getAllByText("Too Many Reports")[0]).toHaveClass("agent-security__check-status");
+  });
+
   it("waits for the first report of a check that was just turned on instead of showing an empty result", async () => {
     apiFetch.mockResolvedValue({ ...security, report: { ...security.report!, listening_ports: [] }, awaiting_checks: ["cloud_assist", "listening_ports"] });
     render(<ToastProvider><AgentSecurity agentId={agentId} canManage /></ToastProvider>);
@@ -176,7 +186,7 @@ describe("Listening Ports programs", () => {
 
 describe("SSH login IP list", () => {
   it("sorts both lists by IP number, login count, country or source, with blanks last", () => {
-    const base = security.login_ips[0]!;
+    const base = { ...security.login_ips[0]!, last_user: null };
     const entries = [
       { ...base, id: "a", ip_address: "10.0.0.10", login_count: 2, country_code: "SG", label: "", known_source: null },
       { ...base, id: "b", ip_address: "10.0.0.2", login_count: 9, country_code: null, label: "Office", known_source: null },
@@ -199,9 +209,9 @@ describe("SSH login IP list", () => {
     apiFetch.mockResolvedValue({ ...security, open_events: [], login_ips: [historyIp] });
     render(<ToastProvider><AgentSecurity agentId={agentId} canManage /></ToastProvider>);
     const access = await screen.findByRole("region", { name: "Access" });
-    // Short text: the IP, where, how often, when. The rest stays in the tooltip.
+    // Short text: user@IP, where, how often, when. The rest stays in the tooltip.
     const details = within(access).getByTitle(/From Server Logs, Not Reviewed · root/);
-    expect(details).toHaveTextContent(/^192\.0\.2\.10\s?Malaysia\s?1 Login · \w{3} \d{1,2}, \d{1,2}:\d{2}\s[AP]M$/);
+    expect(details).toHaveTextContent(/^root@192\.0\.2\.10\s?Malaysia\s?1 Login · \w{3} \d{1,2}, \d{1,2}:\d{2}\s[AP]M$/);
     fireEvent.click(within(access).getByRole("button", { name: "Show SSH Logins Guide" }));
     expect(screen.getByRole("dialog", { name: "SSH Logins Guide" })).toHaveTextContent(/start as Unknown/);
     expect(within(access).getByRole("button", { name: "Acknowledge 192.0.2.10" })).toBeInTheDocument();
@@ -214,16 +224,19 @@ describe("SSH login IP list", () => {
     const base = { ...security.login_ips[0]!, known_source: null, label: "" };
     const entries = [...Array.from({ length: 6 }, (_, index) => ({ ...base, id: `a${index}`, ip_address: `192.0.2.${index + 1}` })),
       { ...base, id: "b", ip_address: "198.51.100.48" }, { ...base, id: "c", ip_address: "198.51.100.9", status: "safe" as const, reviewed_at: now },
-      { ...base, id: "d", ip_address: "203.0.113.24", label: "Office VPN", status: "safe" as const, reviewed_at: now }];
+      { ...base, id: "d", ip_address: "203.0.113.24", last_user: null, label: "Office VPN", status: "safe" as const, reviewed_at: now }];
     const { container } = render(<ToastProvider><LoginIpList agentId={agentId} loginIps={entries} learnedAt={now} canManage onChanged={() => undefined}
       status={{ label: "Needs Review", tone: "warning", Icon: () => null }} lastLogin={null} /></ToastProvider>);
     const listed = () => [...container.querySelectorAll(".agent-security__ip-list code")].map((code) => code.textContent);
     const search = within(screen.getByRole("search")).getByRole("searchbox", { name: "Search IP Or Country" });
     fireEvent.change(search, { target: { value: " 198.51 " } });
-    expect(listed()).toEqual(["198.51.100.9", "198.51.100.48"]);
+    expect(listed()).toEqual(["root@198.51.100.9", "root@198.51.100.48"]);
     expect(container.querySelector(".agent-security__ip-list mark")).toHaveTextContent(/^198\.51$/);
     expect(screen.getByRole("heading", { name: "Acknowledged IPs 1 Of 2" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Detected IPs 1 Of 7" })).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "root@198.51.100.9" } });
+    expect(listed()).toEqual(["root@198.51.100.9"]);
+    // Nobody has logged in from this IP yet, so it stands alone.
     fireEvent.change(search, { target: { value: "office" } });
     expect(listed()).toEqual(["203.0.113.24"]);
     expect(screen.getByText("No IPs Match office")).toBeInTheDocument();
@@ -353,7 +366,7 @@ describe("SSH login IP list", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^Acknowledged IPs Never Alert/ }));
     expect(within(sheet).getByRole("heading", { name: /Acknowledged IPs/ })).toHaveTextContent("1");
-    expect(within(sheet).getByText("203.0.113.24")).toBeInTheDocument();
+    expect(within(sheet).getByText("@203.0.113.24")).toBeInTheDocument();
     expect(within(sheet).getByRole("searchbox")).toHaveValue("");
   });
 });

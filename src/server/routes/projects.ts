@@ -506,6 +506,8 @@ export function createProjectsRouter(config: AppConfig): Router {
    * @param {boolean} request.body.checks.nginx Enables the local Nginx service/process check.
    * @param {boolean} request.body.checks.middleware_api Enables the HTTP 200 middleware probe.
    * @param {import("express").Response<AgentInstallationResponse>} response One-time replacement script and crontab response.
+   * Closes open incidents and drops their waiting messages, except security alerts: the new script learns the server as it is now,
+   * a backdoor included, so those alerts stay open until someone acknowledges them.
    * @returns {Promise<void>} Resolves after credential rotation, monitoring-state reset, incident closure, notification cancellation, and audit persistence.
    */
   router.post(
@@ -567,18 +569,19 @@ export function createProjectsRouter(config: AppConfig): Router {
         if (result.affectedRows !== 1) {
           throw new AppError(404, "agent_not_found", "The selected agent no longer exists in this project.");
         }
+        const securityTypes = SECURITY_EVENT_TYPES.map(() => "?").join(", ");
         await connection.execute(
           `UPDATE incidents
            SET status = 'resolved', resolved_at = COALESCE(resolved_at, ?), updated_at = ?
-           WHERE agent_id = ? AND status = 'open' AND is_delete = 0`,
-          [now, now, agent.id]
+           WHERE agent_id = ? AND status = 'open' AND is_delete = 0 AND incident_type NOT IN (${securityTypes})`,
+          [now, now, agent.id, ...SECURITY_EVENT_TYPES]
         );
         await connection.execute(
           `UPDATE notification_outbox outbox
            INNER JOIN incidents incident ON incident.id = outbox.incident_id
            SET outbox.is_delete = 1, outbox.updated_at = ?
-           WHERE incident.agent_id = ? AND outbox.status = 'pending' AND outbox.is_delete = 0`,
-          [now, agent.id]
+           WHERE incident.agent_id = ? AND outbox.status = 'pending' AND outbox.is_delete = 0 AND incident.incident_type NOT IN (${securityTypes})`,
+          [now, agent.id, ...SECURITY_EVENT_TYPES]
         );
         await connection.execute(
           `INSERT INTO audit_events

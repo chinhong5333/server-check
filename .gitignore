@@ -5,6 +5,7 @@ dist/
 !.env.test.example
 .runtime/
 ecosystem.local.config.cjs
+gh_deploy*
 .playwright-cli/
 *.bak
 coverage/

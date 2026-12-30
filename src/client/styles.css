@@ -2093,7 +2093,7 @@ pre,
 .telegram-chat-picker__table { width: 100%; border-collapse: collapse; }
 .telegram-chat-picker__table th,
 .telegram-chat-picker__table td { padding: var(--space-sm); text-align: start; border-block-end: var(--rule-thin) solid var(--color-rule); }
-.telegram-chat-picker__table th { color: var(--color-muted); font-size: var(--text-xs); font-weight: 500; }
+.telegram-chat-picker__table th { color: var(--color-ink); font-size: var(--text-list-header); font-weight: 700; }
 .telegram-chat-picker__table td { font-size: var(--text-sm); }
 .telegram-chat-picker__table td:first-child { overflow-wrap: anywhere; }
 .telegram-chat-picker__table td:last-child { text-align: end; }
@@ -3191,10 +3191,10 @@ button.back-link {
 @media (min-width: 60rem) {
   .teams-table { table-layout: fixed; min-width: 60rem; }
   .teams-table th:first-child { width: 23%; }
-  .teams-table th:nth-child(2) { width: 13%; }
-  .teams-table th:nth-child(3) { width: 21%; }
-  .teams-table th:nth-child(4) { width: 15%; }
-  .teams-table th:nth-child(5) { width: 28%; }
+  .teams-table th:nth-child(2) { width: 12%; }
+  .teams-table th:nth-child(3) { width: 18%; }
+  .teams-table th:nth-child(4) { width: 14%; }
+  .teams-table th:nth-child(5) { width: 33%; }
 }
 .admin-management .field { align-content: start; }
 .agent-dialog.team-dialog { width: min(48rem, calc(100% - (var(--space-md) * 2))); }
@@ -3854,10 +3854,10 @@ h2, h3 { font-weight: 700; letter-spacing: -0.012em; }
 .notification-group-bar > a svg { color: #FFFFFF; }
 .notification-group-bar > a:hover { text-decoration: none; background: var(--color-accent-hover); }
 
-/* Data tables: quiet sans headers, readable mobile labels. */
+/* Data tables: header rows use --text-list-header like every list in the app; readable mobile labels. */
 .data-table td::before, .data-table th::before { font-family: var(--font-body); font-weight: 600; text-transform: none; }
 @media (min-width: 60rem) {
-  .data-table thead th { background: var(--color-paper-2); color: var(--color-muted); font-family: var(--font-body); font-size: var(--text-xs); font-weight: 700; letter-spacing: 0; }
+  .data-table thead th { background: var(--color-paper-2); font-family: var(--font-body); color: var(--color-ink); font-size: var(--text-list-header); font-weight: 700; letter-spacing: 0; }
 }
 .incident-type { display: inline-flex; align-items: center; gap: var(--space-sm); }
 
@@ -3878,7 +3878,7 @@ h2, h3 { font-weight: 700; letter-spacing: -0.012em; }
 @media (pointer: coarse) { .roster-filters button { min-height: 44px; } }
 .roster-search { border-radius: var(--radius-md); background: var(--color-surface-raised); box-shadow: var(--shadow-whisper); }
 :root[data-theme="dark"] .roster-search { background: var(--color-paper); }
-.agent-roster-surface--inventory .agent-roster-table > thead > tr > th { background: var(--color-paper-2); color: var(--color-muted); font-size: var(--text-xs); font-weight: 700; }
+.agent-roster-surface--inventory .agent-roster-table > thead > tr > th { background: var(--color-paper-2); color: var(--color-ink); font-size: var(--text-list-header); font-weight: 700; }
 .agent-roster-surface--inventory .agent-roster-table tbody tr:hover,
 .agent-roster-surface--inventory .agent-roster-table tbody tr:focus-within { background: var(--color-paper-2); }
 .roster-identity-row { display: flex; align-items: flex-start; gap: var(--space-md); min-width: 0; }
@@ -4460,7 +4460,7 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .bulk-checks__table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .bulk-checks__table thead th:not(:first-child) { width: 7rem; }
 .bulk-checks__table thead th { position: sticky; inset-block-start: 0; z-index: 1; background: var(--color-paper-2); border-block-end: var(--rule-thin) solid var(--color-rule-strong);
-  padding: var(--space-xs) var(--space-sm); color: var(--color-muted); font-size: var(--text-xs); font-weight: 700; text-align: start; white-space: nowrap; }
+  padding: var(--space-xs) var(--space-sm); color: var(--color-ink); font-size: var(--text-list-header); font-weight: 700; text-align: start; white-space: nowrap; }
 .bulk-checks__column { display: inline-flex; align-items: center; gap: var(--space-2xs); min-height: 2rem; cursor: pointer; }
 .bulk-checks__table tbody th { padding: var(--space-xs) var(--space-sm); font-size: var(--text-sm); font-weight: 600; text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   box-shadow: inset 3px 0 0 transparent; }
@@ -4580,7 +4580,7 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 @container agent-roster (width > 70rem) {
   .agent-roster-surface--inventory .table-wrap { padding: 0 var(--space-md) var(--space-xs); }
   .agent-roster-surface--inventory .agent-roster-table { border-collapse: separate; border-spacing: 0 var(--space-xs); }
-  .agent-roster-surface--inventory .agent-roster-table > thead > tr > th { background: transparent; border: 0; }
+  .agent-roster-surface--inventory .agent-roster-table > thead > tr > th { padding-block: var(--space-2xs) 0; background: transparent; border: 0; line-height: 1.4; }
   .agent-roster-surface--inventory .agent-roster-table > tbody > tr,
   .agent-roster-surface--inventory .agent-roster-table > tbody > tr:hover,
   .agent-roster-surface--inventory .agent-roster-table > tbody > tr:focus-within { background: transparent; }
@@ -5125,11 +5125,10 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .agent-security__files { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .agent-security__files th {
   position: sticky; inset-block-start: 0; z-index: 1; padding: var(--space-xs) var(--space-sm); border-block-end: var(--rule-thin) solid var(--color-rule);
-  background: var(--color-paper-2); color: var(--color-muted); font-size: 0.6875rem; font-weight: 600; text-align: start; white-space: nowrap;
+  background: var(--color-paper-2); color: var(--color-ink); font-size: var(--text-list-header); font-weight: 700; text-align: start; white-space: nowrap;
 }
 .agent-security__files td { padding: var(--space-2xs) var(--space-sm); border-block-end: var(--rule-thin) solid var(--color-rule); color: var(--color-ink-2); white-space: nowrap; vertical-align: middle; }
 .agent-security__files tr:last-child td { border-block-end: 0; }
-.agent-security__files :is(th, td):nth-child(n + 5) { text-align: end; }
 .agent-security__files td:first-child { width: 100%; max-width: 0; min-width: 12rem; }
 .agent-security__files code { font-family: var(--font-mono); }
 .agent-security__file-name { display: flex; align-items: center; gap: var(--space-2xs); min-width: 0; }
@@ -5148,7 +5147,7 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .agent-security__alerts { grid-column: 1 / -1; margin: var(--space-md) var(--space-md) 0; }
 .agent-security__alert-list { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
 .agent-security__alert-list > li {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-xs) var(--space-sm);
   padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm);
   border: var(--rule-thin) solid var(--color-error-line); border-radius: var(--radius-md); background: var(--color-error-surface);
 }
@@ -5259,11 +5258,11 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 }
 .agent-security__ip-list > li { min-height: 2.25rem; padding-block: 0.375rem; }
 .agent-security__ip-columns { padding-block-end: var(--space-2xs); border-block-end: var(--rule-thin) solid var(--color-rule); }
-.agent-security__ip-columns > span { color: var(--color-muted); font-size: var(--text-xs); font-weight: 600; }
-.agent-security__ip-columns > span:nth-child(4) { text-align: end; }
-.agent-security__ip-list code { overflow: hidden; text-overflow: ellipsis; }
+.agent-security__ip-columns > span { color: var(--color-ink); font-size: var(--text-list-header); font-weight: 700; }
+/* user@IP that does not fit continues on a second line after the @, so the IP is never cut short. */
+.agent-security__ip-list code { min-width: 0; overflow-wrap: anywhere; }
 .agent-security__ip-list > li + li { border-block-start: var(--rule-thin) solid var(--color-rule); }
-.agent-security__ip-list code { font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 600; color: var(--color-ink); white-space: nowrap; }
+.agent-security__ip-list code { font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 600; color: var(--color-ink); }
 /* A small soft badge, so the status reads without shouting over the IP. */
 .agent-security__ip-status { justify-self: start; min-height: 0; gap: 0.1875rem; padding: 0.0625rem 0.3125rem; border-radius: var(--radius-sm); font-size: 0.6875rem; line-height: 1.3; box-shadow: none; }
 .agent-security__ip-status svg { width: 0.625rem; height: 0.625rem; }
@@ -5278,6 +5277,8 @@ html:has(dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 :is(.agent-security__ip-list, .agent-security__ip-card) :is(.agent-security__ip-country, .agent-security__ip-meta) { font-size: 0.8125rem; }
 :is(.agent-security__ip-list, .agent-security__ip-card) .agent-security__ip-status { font-size: var(--text-xs); }
 /* Two lines: the IP with its country badge, then logins and date. */
+/* The account in user@IP: quieter than the IP, and a very long name is cut so the IP never is. Inline, so user@IP copies as one line. */
+.agent-security__ip-user { display: inline-block; max-width: 15.5ch; overflow: hidden; color: var(--color-ink-2); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .agent-security__ip-main { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3xs) var(--space-xs); }
 .agent-security__ip-main > .agent-security__ip-country { margin-inline-end: 0; padding-block: 0.0625rem; }
 .agent-security__ip-main > .agent-security__ip-meta { flex: 0 0 100%; }
@@ -5308,7 +5309,7 @@ button.agent-security__ip-source-cell:focus-visible { outline: 2px solid var(--c
 .agent-security__source-ips { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-xs); margin: 0; }
 .agent-security__source-ips code { padding: 0.125rem var(--space-xs); border: var(--rule-thin) solid var(--color-rule-strong); border-radius: var(--radius-sm); background: var(--color-paper-2); color: var(--color-ink); font-family: var(--font-mono); font-size: var(--text-base); font-weight: 600; overflow-wrap: anywhere; }
 .agent-security__source-lead { margin: 0; color: var(--color-ink-2); font-size: var(--text-sm); }
-.agent-security__ip-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-3xs); }
+.agent-security__ip-actions { display: flex; justify-content: flex-start; align-items: center; gap: var(--space-3xs); }
 .agent-security__ip-action {
   position: relative; display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; padding: 0;
   border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-sm); background: var(--color-surface-raised); color: var(--color-ink-2); cursor: pointer;
@@ -5502,7 +5503,6 @@ button.agent-security__ip-source-cell:focus-visible { outline: 2px solid var(--c
 .agent-dialog--compact .agent-security__ports td { padding-block: var(--space-2xs); }
 /* Compact dialogs read one step larger: table text sm, small labels xs. */
 .agent-dialog--compact .agent-security__files { font-size: var(--text-sm); }
-.agent-dialog--compact .agent-security__files th,
 .agent-dialog--compact :is(.agent-security__file-group, .agent-security__file-change) { font-size: var(--text-xs); }
 .agent-dialog--compact :is(.agent-security__files-filter, .agent-security__files-total) { font-size: var(--text-sm); }
 
@@ -5684,9 +5684,8 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 .watched-files__table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .watched-files__table thead th {
   position: sticky; inset-block-start: 0; z-index: 2; padding: var(--space-xs) var(--space-sm); border-block-end: var(--rule-thin) solid var(--color-rule);
-  background: var(--color-surface-raised); color: var(--color-muted); font-size: var(--text-xs); font-weight: 600; text-align: start; white-space: nowrap;
+  background: var(--color-surface-raised); color: var(--color-ink); font-size: var(--text-list-header); font-weight: 700; text-align: start; white-space: nowrap;
 }
-.watched-files__table :is(th, td):nth-child(n + 4) { text-align: end; }
 .watched-files__table td { padding: var(--space-xs) var(--space-sm); border-block-start: var(--rule-thin) solid var(--color-rule); color: var(--color-ink-2); white-space: nowrap; vertical-align: middle; }
 .watched-files__table code { font-family: var(--font-mono); }
 .watched-files__group-head th {
@@ -5929,8 +5928,7 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-sm); margin: 0; padding: var(--space-xs) var(--space-sm);
   border-radius: var(--radius-md); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-sm);
 }
-.agent-security__ip-last-label, .agent-security__ip-last-user { display: inline-flex; align-items: center; gap: var(--space-3xs); }
-.agent-security__ip-last-label { color: var(--color-muted); font-size: var(--text-xs); font-weight: 700; }
+.agent-security__ip-last-label { display: inline-flex; align-items: center; gap: var(--space-3xs); color: var(--color-muted); font-size: var(--text-xs); font-weight: 700; }
 .agent-security__ip-last svg { flex: none; width: 0.875rem; height: 0.875rem; }
 .agent-security__ip-last code { color: var(--color-ink); font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 600; }
 .agent-security__ip-last-time strong { color: var(--color-ink); font-weight: 700; }
@@ -5963,7 +5961,7 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
   .agent-security__ip-main > .agent-security__ip-country { grid-area: country; justify-self: start; }
   .agent-security__ip-main > .agent-security__ip-meta { grid-area: meta; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
   .agent-security__ip-list > li > .agent-security__ip-source-cell { grid-area: source; }
-  .agent-security__ip-list > li > .agent-security__ip-actions { grid-area: actions; gap: var(--space-xs); }
+  .agent-security__ip-list > li > .agent-security__ip-actions { grid-area: actions; justify-content: flex-end; gap: var(--space-xs); }
 }
 /* Smallest phones: the actions move under the text, so a long IP is never cut short. */
 @media (max-width: 23.4rem) {
@@ -6102,6 +6100,8 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 .agent-roster-surface--inventory .agent-roster-table > tbody > tr.agent-roster-row--healthy { --roster-wash: var(--color-success-surface); --roster-edge: var(--color-success-fill); }
 .agent-roster-surface--inventory .agent-roster-table > tbody > tr.agent-roster-row--healthy > * { border-color: var(--color-success-line); }
 .agent-roster-surface--inventory .agent-roster-table > tbody > tr > td.roster-status-cell { padding: var(--space-sm) var(--space-md); color: var(--roster-status-ink); }
+/* The first header lines up with the status icon: the same side padding plus the row's coloured edge. */
+.agent-roster-surface--inventory .agent-roster-table > thead > tr > th:first-child { padding-inline-start: calc(var(--space-md) + 0.25rem); }
 .agent-roster-surface--inventory td.roster-status-cell::before { display: none; }
 /* Hover and keyboard focus light up the border in the row's status colour; the background stays as it is. */
 @container agent-roster (width > 70rem) {
@@ -6210,7 +6210,7 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 /* The badge drops under an IP too long to share the line, so the IP is never cut short. */
 .agent-security__ip-card-head { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2xs) var(--space-xs); }
 .agent-security__ip-card-head code {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  min-width: 0; overflow-wrap: anywhere;
   color: var(--color-ink); font-family: var(--font-mono); font-size: var(--text-base); font-weight: 600;
 }
 .agent-security__ip-card-head .agent-security__ip-status { flex: none; }
@@ -6281,42 +6281,42 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 
 .agent-directory { container: agent-directory / inline-size; }
 .agent-directory__columns, .agent-directory__agent {
-  display: grid; grid-template-columns: 1.125rem minmax(0, 1.1fr) 9rem minmax(0, 1.5fr) 7.5rem; column-gap: var(--space-md); padding-inline: var(--space-md);
+  display: grid; grid-template-columns: minmax(0, 1.1fr) 9.5rem minmax(0, 1.6fr) 8.5rem; column-gap: var(--space-md); padding-inline: var(--space-md);
 }
-.agent-directory__columns { padding-block: var(--space-xs); color: var(--color-muted); font-size: var(--text-xs); font-weight: 700; }
-.agent-directory__columns > span:first-child { grid-column: 2; }
-.agent-directory__columns > span:last-child, .agent-directory__heartbeat { text-align: end; }
+.agent-directory__columns { padding-block: var(--space-sm); color: var(--color-ink); font-size: var(--text-list-header); font-weight: 700; line-height: 1.4; }
+.agent-directory__columns > span:last-child { white-space: nowrap; }
 .agent-directory__heading {
-  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--space-md); padding: var(--space-xs) var(--space-md);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3xs) var(--space-md); padding: var(--space-xs) var(--space-md);
   background: var(--color-header-band); border-block: var(--rule-thin) solid var(--color-header-rule);
 }
 .agent-directory__heading h2 { min-width: 0; margin: 0; color: var(--color-header-title); font-size: var(--text-base); line-height: 1.4; overflow-wrap: anywhere; }
 .agent-directory__heading h2 > a { color: inherit; text-decoration: none; }
-.agent-directory__heading p { margin: 0; color: var(--color-header-muted); font-size: var(--text-sm); }
+.agent-directory__counts { display: flex; flex-wrap: wrap; gap: var(--space-3xs) var(--space-md); font-size: var(--text-sm); font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.agent-directory__counts > li { display: inline-flex; align-items: center; gap: var(--space-2xs); color: var(--status-tone); white-space: nowrap; }
+.agent-directory__counts svg { width: 0.9rem; height: 0.9rem; flex: none; stroke-width: 2.2; }
 .agent-directory ul { margin: 0; padding: 0; list-style: none; }
-.agent-directory li + li { border-block-start: var(--rule-thin) solid var(--color-rule); }
+.agent-directory__agents > li + li { border-block-start: var(--rule-thin) solid var(--color-rule); }
 .agent-directory__agent {
   align-items: center; min-height: 44px; padding-block: var(--space-xs); color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.4; text-decoration: none;
   transition: background-color var(--dur-short) var(--ease-out);
 }
 .agent-directory__agent:focus-visible { outline-offset: -2px; }
-.agent-directory__agent > svg { width: 1.125rem; height: 1.125rem; }
 .agent-directory__name { min-width: 0; color: var(--color-ink); font-family: var(--font-mono); font-weight: 500; overflow-wrap: anywhere; }
 .agent-directory__name > .maintenance-icon { margin-inline-start: var(--space-xs); vertical-align: -2px; }
 .agent-directory__state { display: contents; }
 .agent-directory__cause { min-width: 0; overflow-wrap: anywhere; text-wrap: balance; }
 .agent-directory__heartbeat { color: var(--color-muted); white-space: nowrap; }
-:is(.agent-directory__agent, .export-image__agent) { --status-tone: var(--color-muted); }
-:is(.agent-directory__agent, .export-image__agent)[data-status="healthy"] { --status-tone: var(--color-success); }
-:is(.agent-directory__agent, .export-image__agent)[data-status="warning"] { --status-tone: var(--color-warning); }
-:is(.agent-directory__agent, .export-image__agent):is([data-status="critical"], [data-status="security_alert"]) { --status-tone: var(--color-error); }
-.agent-directory__agent > svg, .agent-directory__state > strong, .export-image__agent > svg { color: var(--status-tone); }
-.agent-directory__agent:is([data-status="critical"], [data-status="security_alert"]) { background: var(--color-error-surface); }
-.agent-directory__agent[data-status="warning"] { background: var(--color-warning-surface); }
+/* The shared status pill in soft tones: the rows stay calm and only the pill carries the colour. Healthy is text only. */
+.agent-directory__state > .status { background: var(--status-surface); border-color: var(--status-line); color: var(--status-tone); font-size: var(--text-sm); font-weight: 600; }
+:is(.agent-directory, .export-image) [data-status] { --status-tone: var(--color-ink-2); --status-surface: var(--color-paper-3); --status-line: var(--color-rule); }
+:is(.agent-directory, .export-image) [data-status="healthy"] { --status-tone: var(--color-success); --status-surface: transparent; --status-line: transparent; }
+:is(.agent-directory, .export-image) [data-status="warning"] { --status-tone: var(--color-warning); --status-surface: var(--color-warning-surface); --status-line: var(--color-warning-line); }
+:is(.agent-directory, .export-image) :is([data-status="critical"], [data-status="security_alert"]) { --status-tone: var(--color-error); --status-surface: var(--color-error-surface); --status-line: var(--color-error-line); }
+.export-image__agent > svg { color: var(--status-tone); }
 .agent-directory__agent:active { background: var(--color-info-surface); }
 @media (hover: hover) and (pointer: fine) {
   .agent-directory__heading h2 > a:hover { text-decoration: underline; text-underline-offset: 3px; }
-  .agent-directory__agent:not([data-status="critical"], [data-status="security_alert"], [data-status="warning"]):hover { background: var(--color-info-surface); }
+  .agent-directory__agent:hover { background: var(--color-info-surface); }
   .agent-directory__agent:hover > .agent-directory__name { text-decoration: underline; text-underline-offset: 3px; }
 }
 /* Narrow list (px, because container rem follows the 14.4px root): name and time on one line, status and cause below. */
@@ -6324,10 +6324,14 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
   .agent-directory__columns { display: none; }
   .agent-directory__project:nth-child(2) > .agent-directory__heading { border-block-start: 0; }
   .agent-directory__heading { padding-inline: var(--space-sm); }
-  .agent-directory__agent { grid-template-columns: 1.125rem minmax(0, 1fr) auto; column-gap: var(--space-sm); row-gap: var(--space-3xs); padding: var(--space-xs) var(--space-sm); }
-  .agent-directory__state { display: block; grid-column: 2 / -1; grid-row: 2; }
-  .agent-directory__heartbeat { grid-column: 3; grid-row: 1; }
-  .agent-directory__cause:not(:empty)::before { content: "· "; }
+  .agent-directory__counts { flex-basis: 100%; }
+  .agent-directory__agent { grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: var(--space-sm); row-gap: var(--space-xs); padding: var(--space-sm); }
+  .agent-directory__state { display: flex; align-items: flex-start; gap: var(--space-xs); grid-column: 1 / -1; grid-row: 2; }
+  .agent-directory__state > .status { flex: none; }
+  /* Puts a one-line cause, or the first line of a longer one, level with the pill text. */
+  .agent-directory__cause { padding-block-start: var(--space-2xs); }
+  .agent-directory__agent[data-status="healthy"] .status { padding-inline: 0; }
+  .agent-directory__heartbeat { grid-column: 2; grid-row: 1; }
 }
 
 /* Export Image: pick agents on the left, the finished image on the right. Phones show one step at a time. */
@@ -6387,4 +6391,48 @@ button.step-tabs__item:focus-visible { outline: 2px solid var(--color-focus); ou
 @container agent-view-toolbar (max-width: 540px) {
   .agent-view__toolbar > .roster-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .agent-view__toolbar > .roster-filters button { min-width: 0; padding-inline: var(--space-sm); }
+}
+
+/* Two-factor sign-in. Progress, banners, status pill, dialog and buttons are the shared ones; this is only the layout and the code fields. */
+.two-factor-card { max-width: 46rem; }
+.two-factor-card > .step-tabs { margin-block-end: var(--space-lg); }
+.two-factor-form { display: grid; gap: var(--space-md); }
+.two-factor-form > p { margin: 0; color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.5; text-wrap: pretty; }
+.two-factor-form > .teams-actions { justify-content: flex-end; }
+.two-factor-actions { padding-block-start: var(--space-md); border-block-start: var(--rule-thin) solid var(--color-rule); }
+.two-factor-actions__note { flex: 1 1 14rem; color: var(--color-muted); font-size: var(--text-xs); }
+.two-factor-code-input { font-family: var(--font-mono); letter-spacing: 0.08em; }
+.field .two-factor-code-input--digits { min-height: 3.5rem; font-size: var(--text-lg); font-weight: 600; letter-spacing: 0.32em; text-align: center; text-indent: 0.32em; }
+.two-factor-setup { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-lg); }
+/* Dark modules on a light ground in both themes: many scanner apps cannot read an inverted code. */
+.qr-code { flex: none; width: 14rem; height: 14rem; border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-qr-ground); fill: var(--color-qr-module); }
+.two-factor-setup__side { flex: 1 1 15rem; min-width: 0; display: grid; gap: var(--space-md); }
+.two-factor-key { display: grid; gap: var(--space-2xs); font-size: var(--text-sm); }
+.two-factor-key strong { color: var(--color-ink); }
+.two-factor-key p { margin: 0; color: var(--color-muted); }
+.two-factor-key__value { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); margin-block-start: var(--space-2xs); padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-sm); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-paper-2); }
+.two-factor-key code { min-width: 0; color: var(--color-ink); font-family: var(--font-mono); overflow-wrap: anywhere; }
+.recovery-codes { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(13rem, 34%), 1fr)); gap: var(--space-sm) var(--space-lg); margin: 0; padding: var(--space-md); border: var(--rule-thin) solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-paper-2); list-style: none; text-align: center; }
+.recovery-codes code { color: var(--color-ink); font-family: var(--font-mono); font-size: var(--text-base); white-space: nowrap; }
+/* Status rows: name and explanation on the left, the value or button on the right. The card's own padding ends the first and last row. */
+.two-factor-rows dl { margin: 0; }
+.two-factor-rows :is(dl > div, .two-factor-rows__action) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2xs) var(--space-lg); padding-block: var(--space-md); border-block-end: var(--rule-thin) solid var(--color-rule); }
+.two-factor-rows dl > div:first-child { padding-block-start: 0; }
+.two-factor-rows .two-factor-rows__action { padding-block-end: 0; border-block-end: 0; }
+.two-factor-rows :is(dt, strong) { grid-column: 1; color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; }
+.two-factor-rows :is(dd, p) { grid-column: 1; margin: 0; color: var(--color-muted); font-size: var(--text-sm); text-wrap: pretty; }
+.two-factor-rows :is(.two-factor-rows__value, .button) { grid-column: 2; grid-row: 1 / span 2; }
+.two-factor-rows dt + .two-factor-rows__value { grid-row: 1; }
+.two-factor-rows .two-factor-rows__value { color: var(--color-ink); text-align: end; }
+.two-factor-rows .date-time-stamp time { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 var(--space-xs); color: inherit; font-size: inherit; }
+:is(.two-factor-login-title, .two-factor-card h2) { text-wrap: balance; }
+.two-factor-login-options { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.two-factor-login-options > .button { flex: 1 1 auto; }
+/* Phones: three short names fit one row once the number sits above the name. */
+@media (max-width: 29.999rem) {
+  .two-factor-card > .step-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .two-factor-card .step-tabs__item { flex-direction: column; gap: var(--space-2xs); padding-block: var(--space-xs); font-size: var(--text-xs); }
+  .two-factor-actions > button { flex: 1 1 auto; }
+  .two-factor-rows .button { grid-column: 1 / -1; grid-row: auto; margin-block-start: var(--space-xs); }
+  .two-factor-setup > .qr-code { margin-inline: auto; }
 }

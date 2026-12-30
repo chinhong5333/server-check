@@ -145,7 +145,8 @@ const OpenPortsHelp = ({ off }: { off?: HintOff | null }) => <SecurityHint id="o
 const selfCheckGroups = (): HintGroup[][] => [[{ title: t("Status"), items: [
   item(t("Verified"), CircleCheck, [], t("The installed script is the copy Server Check generated.")),
   item(t("Accepted"), CircleCheck, [], t("The installed script differs from the generated copy, but has not changed since it was first seen or acknowledged. Any later change raises an alert.")),
-  item(t("Modified"), CircleX, [], t("The script changed after that. If the change is yours, acknowledge the alert to accept it."))
+  item(t("Modified"), CircleX, [], t("The script changed after that. If the change is yours, acknowledge the alert to accept it.")),
+  item(t("Too Many Reports"), CircleX, [], t("More than 10 reports arrived in one minute. The extra ones were refused. The server may be hacked, or someone else has its secret."))
 ] }]];
 
 const SelfCheckHelp = ({ off }: { off?: HintOff | null }) => <SecurityHint id="self-check-hint" buttonLabel={t("Show Self-Check Guide")} title={t("Self-Check Guide")}
@@ -206,6 +207,7 @@ function securityCards(data: AgentSecurityResponse): Card[] {
       : data.integrity_status === "modified" ? { value: t("Changed"), label: t("Script") }
       : { value: "—", label: t("Script"), muted: true },
     view: open.has("agent_script_modified") || data.integrity_status === "modified" ? bad(t("Modified"))
+      : open.has("report_flood") ? bad(t("Too Many Reports"))
       : data.integrity_status === "verified" ? ok(t("Verified"))
       : data.integrity_status === "accepted" ? ok(t("Accepted"))
       : data.integrity_status === "not_tracked" ? warn(t("Not Tracked")) : waiting,

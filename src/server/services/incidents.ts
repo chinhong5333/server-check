@@ -3,6 +3,7 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/prom
 import type { TelemetryPayload } from "../../shared/contracts.js";
 import { isSecurityEventType } from "../../shared/security.js";
 import { queueTelegramNotification, cancelIncidentAlerts, cancelConditionRecoveries } from "./alert-queue.js";
+import { shorten } from "./shorten.js";
 
 interface AgentPolicy {
   agentInternalId: string;
@@ -166,6 +167,8 @@ export type AgentIdentity = Pick<AgentPolicy, "agentInternalId" | "agentPublicId
 
 /** Opens/updates an observed condition and queues one pending alert; caller holds the agent lock. */
 export async function recordAgentCondition(connection: PoolConnection, policy: AgentIdentity, condition: Condition, now: number): Promise<void> {
+  // The column holds 255 characters. A cause that names many ports or a long path is whole in the details.
+  const probableCause = shorten(condition.probableCause, 255);
   await cancelConditionRecoveries(connection, policy.agentInternalId, condition.type, now);
   const [rows] = await connection.execute<OpenIncidentRow[]>(
     "SELECT id, public_id, incident_type FROM incidents WHERE agent_id = ? AND incident_type = ? AND status = 'open' AND is_delete = 0 FOR UPDATE",
@@ -176,7 +179,7 @@ export async function recordAgentCondition(connection: PoolConnection, policy: A
   if (rows[0]) {
     incidentId = rows[0].id; publicId = rows[0].public_id;
     await connection.execute("UPDATE incidents SET severity = ?, probable_cause = ?, details_json = ?, updated_at = ? WHERE id = ?",
-      [condition.severity, condition.probableCause, JSON.stringify(condition.details), now, incidentId]);
+      [condition.severity, probableCause, JSON.stringify(condition.details), now, incidentId]);
   } else {
     publicId = randomUUID();
     const [result] = await connection.execute<ResultSetHeader>(
@@ -184,13 +187,13 @@ export async function recordAgentCondition(connection: PoolConnection, policy: A
        probable_cause, details_json, opened_at, resolved_at, last_notification_at, created_at, updated_at, is_delete)
        VALUES (?, ?, ?, ?, ?, 'open', ?, ?, ?, NULL, NULL, ?, ?, 0)`,
       [publicId, policy.projectInternalId, policy.agentInternalId, condition.type, condition.severity,
-        condition.probableCause, JSON.stringify(condition.details), now, now, now]
+        probableCause, JSON.stringify(condition.details), now, now, now]
     );
     incidentId = result.insertId;
   }
   await queueNotification(connection, policy.projectInternalId, incidentId, "opened", {
     incident_id: publicId, incident_type: condition.type, project_name: policy.projectName, agent_id: policy.agentPublicId,
-    server_name: policy.serverName, probable_cause: condition.probableCause, severity: condition.severity,
+    server_name: policy.serverName, probable_cause: probableCause, severity: condition.severity,
     observed_at: now, details: condition.details
   }, now);
 }

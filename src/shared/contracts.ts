@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { permissionsSchema, type Permission } from "./permissions.js";
-import { DEFAULT_SECURITY_CHECKS, securityChecksSchema, securityReportSchema, type AgentSecuritySummary, type SecurityChecks } from "./security.js";
+import { cappedNumber, DEFAULT_SECURITY_CHECKS, securityChecksSchema, securityReportSchema, timestampMs, type AgentSecuritySummary, type SecurityChecks } from "./security.js";
 
 export interface CapacitySnapshot {
   used_bytes: number;
@@ -57,13 +57,29 @@ export const changePasswordBodySchema = z.object({
 export const DEFAULT_HEALTH_REQUEST_TIMEOUT_SECONDS = 30;
 export const REMEMBER_SESSION_SECONDS = 7 * 24 * 60 * 60;
 
+const authenticatorCodeSchema = z.string().trim().regex(/^\d{6}$/);
+
+/** Six digits from the authenticator app, or a recovery code. Spaces, hyphens and letter case do not matter. */
+export const twoFactorCodeSchema = z.string().max(64)
+  .transform((value) => value.replace(/[\s-]/g, "").toUpperCase())
+  .pipe(z.string().regex(/^(?:\d{6}|[A-Z2-7]{16})$/));
+
 export const loginBodySchema = z
   .object({
     email: z.string().trim().email().max(254),
     password: z.string().min(1).max(1024),
-    remember_session: z.boolean().default(false)
+    remember_session: z.boolean().default(false),
+    two_factor_code: twoFactorCodeSchema.optional()
   })
   .strict();
+
+export const setupTwoFactorBodySchema = z.object({ current_password: z.string().min(1).max(1024) }).strict();
+export const enableTwoFactorBodySchema = z.object({ two_factor_code: authenticatorCodeSchema }).strict();
+export const disableTwoFactorBodySchema = z.object({
+  current_password: z.string().min(1).max(1024),
+  two_factor_code: twoFactorCodeSchema
+}).strict();
+export const resetMemberTwoFactorBodySchema = z.object({ current_password: z.string().min(1).max(1024) }).strict();
 
 const agentPolicyShape = {
   ram_available_threshold_percent: z.number().min(0.1).max(99.9),
@@ -191,9 +207,10 @@ export const healthErrorCodeSchema = z.enum([
 
 export const healthProbeSchema = z
   .object({
-    checked_at: z.number().int().nonnegative(),
+    checked_at: timestampMs,
     outcome: z.enum(["healthy", "unhealthy", "disabled"]),
-    http_status_code: z.number().int().min(100).max(599).nullable(),
+    // Some servers answer with codes above 599, such as 999. That is a failed check, not a broken report.
+    http_status_code: z.number().int().min(100).max(999).nullable(),
     latency_ms: z.number().int().nonnegative().max(300_000).nullable(),
     error_code: healthErrorCodeSchema.nullable(),
     error_message: z.string().max(500).nullable()
@@ -258,8 +275,9 @@ export const filesystemMetricSchema = z
   .object({
     filesystem: z.string().min(1).max(255),
     mount_point: z.string().min(1).max(512),
-    total_bytes: z.number().int().nonnegative(),
-    available_bytes: z.number().int().nonnegative(),
+    // Cloud storage mounts can claim 16 exabytes.
+    total_bytes: cappedNumber(),
+    available_bytes: cappedNumber(),
     inode_used_percent: z.number().min(0).max(100).nullable()
   })
   .strict();
@@ -268,7 +286,8 @@ export const MAX_TOP_PROCESSES = 10;
 
 export const processMetricSchema = z
   .object({
-    command: z.string().min(1).max(120),
+    // Any user can run a program without a name.
+    command: z.string().max(120).transform((name) => name || "(no name)"),
     cpu_percent: z.number().min(0).max(100_000),
     memory_percent: z.number().min(0).max(100)
   })
@@ -290,11 +309,12 @@ export const serviceCheckSchema = z
 export const telemetryPayloadSchema = z
   .object({
     sequence_id: z.number().int().nonnegative(),
-    observed_at: z.number().int().nonnegative(),
+    observed_at: timestampMs,
     agent_version: z.string().min(1).max(40),
     health_probe: healthProbeSchema,
     // Rolling-upgrade compatibility: agents before 1.4 do not report database health.
-    database_health: databaseHealthSchema.nullable().optional().default(null),
+    // The monitored app writes this part, so one that cannot be used is left out instead of making the whole report invalid.
+    database_health: databaseHealthSchema.nullable().optional().default(null).catch(null),
     metrics: hostMetricsSchema,
     filesystems: z.array(filesystemMetricSchema).max(32),
     top_processes: z.array(processMetricSchema).max(MAX_TOP_PROCESSES),
@@ -325,6 +345,21 @@ export interface AuthenticatedUser {
 export interface SessionResponse {
   user: AuthenticatedUser;
   csrf_token: string;
+}
+
+export interface TwoFactorStatus {
+  /** Unix milliseconds, or null while two-factor sign-in is off. */
+  enabled_at: number | null;
+  recovery_codes_left: number;
+}
+
+export interface TwoFactorSetup {
+  secret: string;
+  otpauth_url: string;
+}
+
+export interface TwoFactorRecoveryCodes {
+  recovery_codes: string[];
 }
 
 export interface ProjectSummary {

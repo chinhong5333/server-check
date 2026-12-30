@@ -1,0 +1,9 @@
+{
+  "preview_url": "http://127.0.0.1:5173/output/project-drag-preview.html",
+  "save_error": "Preview only: project order was not saved.",
+  "projects": [
+    { "id": "drag-production", "name": "Production API", "slug": "production-api", "healthy_agents": 4, "new_agents": 0, "warning_agents": 0, "critical_agents": 0, "stale_agents": 0 },
+    { "id": "drag-staging", "name": "Staging Workers", "slug": "staging-workers", "healthy_agents": 2, "new_agents": 0, "warning_agents": 1, "critical_agents": 0, "stale_agents": 0 },
+    { "id": "drag-long", "name": "Infrastructure With A Long Project Name For Layout Verification", "slug": "infrastructure", "healthy_agents": 1, "new_agents": 1, "warning_agents": 0, "critical_agents": 0, "stale_agents": 0 }
+  ]
+}

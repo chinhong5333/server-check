@@ -11,6 +11,7 @@ import {
   Menu,
   Server,
   Settings,
+  ShieldCheck,
   WifiOff,
   X
 } from "lucide-react";
@@ -148,7 +149,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             {[
               ...(hasPermission(user, "edit_global_settings") ? [{ to: "/settings/telegram", label: t("Telegram"), icon: BellRing }, { to: "/settings/agent-setup", label: t("Agent Setup"), icon: Link2 }] : []),
               ...(user?.role === "admin" ? [{ to: "/settings/admins", label: t("Teams"), icon: Users }] : []),
-              { to: "/settings/password", label: t("Change Password"), icon: KeyRound }
+              { to: "/settings/password", label: t("Change Password"), icon: KeyRound },
+              { to: "/settings/two-factor", label: t("Two-Factor Sign-In"), icon: ShieldCheck }
             ].map(({ to, label, icon: Icon }) => <NavLink key={to} to={to}
               className={({ isActive }) => `nav-link${isActive ? " nav-link--active" : ""}`}
               onClick={() => setMenuOpen(false)}><Icon aria-hidden="true" /><span>{label}</span></NavLink>)}

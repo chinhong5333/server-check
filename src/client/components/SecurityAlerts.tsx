@@ -14,7 +14,7 @@ export function securityEventTitle(type: SecurityEventType): string {
   const titles: Record<SecurityEventType, string> = {
     cloud_assist_task: t("Cloud Assistant Command Ran"), unknown_login: t("Login From New IP"),
     file_changed: t("Watched File Changed"), listening_ports_changed: t("Listening Ports Changed"),
-    agent_script_modified: t("Agent Script Modified")
+    agent_script_modified: t("Agent Script Modified"), report_flood: t("Too Many Reports")
   };
   return titles[type];
 }
@@ -26,6 +26,7 @@ function nextTime(type: SecurityEventType): string {
     cloud_assist_task: t("A new alert opens if another Cloud Assistant command runs."),
     file_changed: t("A new alert opens if a watched file changes again."),
     listening_ports_changed: t("A new alert opens if another new port opens to the network."),
+    report_flood: t("A new alert opens if too many reports arrive again."),
     unknown_login: t("A new alert opens on the next login from an IP that is not acknowledged.")
   };
   return lines[type];

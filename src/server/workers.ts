@@ -119,18 +119,27 @@ export async function deliverTelegram(config: AppConfig): Promise<void> {
     settings.telegram_bot_token_encrypted
   );
 
+  // Alerts before recoveries. Among them the server that has waited longest since its last message goes first, so no server can
+  // hold up the others, and neither can a message that Telegram refused before.
   const [rows] = await getPool(config).execute<OutboxRow[]>(
     `SELECT outbox.id, incident.agent_id
      FROM notification_outbox outbox
      INNER JOIN incidents incident ON incident.id = outbox.incident_id
      INNER JOIN agents agent ON agent.id = incident.agent_id
+     LEFT JOIN (
+       SELECT sent_incident.agent_id, MAX(sent.sent_at) AS sent_at
+       FROM notification_outbox sent INNER JOIN incidents sent_incident ON sent_incident.id = sent.incident_id
+       WHERE sent.status = 'sent' AND sent.sent_at > ?
+       GROUP BY sent_incident.agent_id
+     ) served ON served.agent_id = incident.agent_id
      WHERE outbox.channel = 'telegram' AND outbox.status = 'pending'
        AND (outbox.next_attempt_at <= ? OR (outbox.event_type = 'resolved' AND outbox.attempt_count = 0
          AND incident.resolved_at + agent.telegram_recovery_cooldown_seconds * 1000 <= ?)) AND outbox.is_delete = 0
        AND incident.is_delete = 0 AND agent.is_delete = 0
-     ORDER BY (outbox.event_type = 'opened') DESC, (incident.incident_type = 'server_restart') ASC, outbox.id
+     ORDER BY (outbox.event_type = 'opened') DESC, (outbox.attempt_count > 0) ASC, COALESCE(served.sent_at, 0) ASC,
+       (incident.incident_type = 'server_restart') ASC, outbox.id
      LIMIT 20`,
-    [now, now]
+    [now - 3_600_000, now, now]
   );
 
   for (const row of rows) {

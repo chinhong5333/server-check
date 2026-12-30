@@ -5,7 +5,14 @@ import { z } from "zod";
  * The agent never sends file contents, script text or command output: only hashes, counts, IDs, IPs and paths.
  */
 const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
-const timestampMs = z.number().int().nonnegative();
+/** The last moment a JavaScript date can hold, in Unix milliseconds. Anything later would crash the page that shows it. */
+const LAST_DATE_MS = 8_640_000_000_000_000;
+export const timestampMs = z.number().int().nonnegative().max(LAST_DATE_MS);
+/**
+ * For sizes and times that anyone on the monitored server can make up, such as a file of 8 exabytes. A number that is too large
+ * becomes the largest usable one, because a single odd file must not make the whole report invalid.
+ */
+export const cappedNumber = (max = Number.MAX_SAFE_INTEGER) => z.number().nonnegative().transform((value) => Math.min(Math.trunc(value), max));
 const count = z.number().int().nonnegative().max(10_000_000);
 
 const loginIpText = z.string().regex(/^[0-9A-Fa-f:.]{2,45}$/);
@@ -58,13 +65,15 @@ export const securityReportSchema = z.object({
     /** When the secret file search last ran. */
     scanned_at: timestampMs.nullable(),
     files: z.array(z.object({
-      path: z.string().regex(/^\/[^\s"\\]{1,299}$/),
+      // Leaves out the same characters as the agent script. Other kinds of space, common in Chinese file names, are fine.
+      path: z.string().regex(/^\/[^\u0000-\u0020\u007f"\\]{1,299}$/),
       group: z.enum(["system", "secret"]),
       inode: z.string().regex(/^[0-9]{1,20}$/),
-      size_bytes: z.number().int().nonnegative(),
-      modified_at: timestampMs,
-      changed_at: timestampMs,
-      mode: z.string().regex(/^[0-7]{3,4}$/),
+      size_bytes: cappedNumber(),
+      modified_at: cappedNumber(LAST_DATE_MS),
+      changed_at: cappedNumber(LAST_DATE_MS),
+      // stat prints no leading zeros: 0 means no permissions at all, as on /etc/shadow in CentOS.
+      mode: z.string().regex(/^[0-7]{1,4}$/),
       uid: z.number().int().nonnegative(),
       gid: z.number().int().nonnegative()
     }).strict()).max(300)
@@ -80,7 +89,7 @@ export function portProgramLabel(entry: Pick<PortProcess, "process" | "pm2_app">
 
 /** Security events stay open until a person acknowledges them; they never close on their own. */
 export const SECURITY_EVENT_TYPES = [
-  "cloud_assist_task", "unknown_login", "file_changed", "listening_ports_changed", "agent_script_modified"
+  "cloud_assist_task", "unknown_login", "file_changed", "listening_ports_changed", "agent_script_modified", "report_flood"
 ] as const;
 export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[number];
 export function isSecurityEventType(type: string): type is SecurityEventType {
@@ -109,10 +118,10 @@ export interface AgentSecuritySummary {
   /** Checks with a standing warning that is not an alert (FTP port 21 listening, or login IPs not marked safe). */
   warnings: SecurityCheckKey[];
 }
-/** The check that raises each security event. */
+/** The check that raises each security event. report_flood comes from the server's report limit and is shown with the agent's own check. */
 export const SECURITY_EVENT_CHECK: Record<SecurityEventType, SecurityCheckKey> = {
   cloud_assist_task: "cloud_assist", unknown_login: "ssh_logins", file_changed: "watched_files",
-  listening_ports_changed: "listening_ports", agent_script_modified: "agent_self_check"
+  listening_ports_changed: "listening_ports", agent_script_modified: "agent_self_check", report_flood: "agent_self_check"
 };
 
 /** Posture findings behave like ordinary conditions and close when the finding is gone. */

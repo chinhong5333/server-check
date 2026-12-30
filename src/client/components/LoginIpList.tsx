@@ -1,4 +1,4 @@
-import { ArrowUpDown, BellRing, CheckCheck, ChevronDown, ChevronRight, Clock3, ChevronUp, CircleCheck, CircleHelp, CircleX, ExternalLink, LogIn, Pencil, Plus, Search, Server, ShieldCheck, ShieldX, Trash2, User, UserCheck, X, type LucideIcon } from "lucide-react";
+import { ArrowUpDown, BellRing, CheckCheck, ChevronDown, ChevronRight, Clock3, ChevronUp, CircleCheck, CircleHelp, CircleX, ExternalLink, LogIn, Pencil, Plus, Search, Server, ShieldCheck, ShieldX, Trash2, UserCheck, X, type LucideIcon } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createLoginIpBodySchema, isUnreviewedLoginIp, LOGIN_IP_LABEL_MAX, type AgentSecurityResponse, type LoginIp, type LoginIpDecision } from "../../shared/security";
 import { apiFetch } from "../api";
@@ -72,9 +72,9 @@ function summarize(entry: LoginIp): string {
   return parts.map((part) => part.replace(/ /g, "\u00a0")).join(" · ");
 }
 
-/** True when the search text is part of the IP, its country or its typed source. An empty search matches everything. */
+/** True when the search text is part of user@IP, the country or the typed source. An empty search matches everything. */
 const matches = (entry: LoginIp, needle: string): boolean => !needle
-  || [entry.ip_address, location(entry), entry.label].some((text) => text.toLowerCase().includes(needle));
+  || [entry.last_user ? `${entry.last_user}@${entry.ip_address}` : entry.ip_address, location(entry), entry.label].some((text) => text.toLowerCase().includes(needle));
 
 /** How the IP lists are ordered. last_login keeps the server's order: unsafe first, then the most recently seen. */
 type IpSort = "last_login" | "ip" | "logins" | "country" | "source";
@@ -114,11 +114,12 @@ function SortSelect({ value, onChange }: { value: IpSort; onChange: (sort: IpSor
   </label>;
 }
 
-/** The IP with the searched part highlighted. */
-function IpText({ ip, needle }: { ip: string; needle: string }) {
+/** The account that logged in and from where, as user@IP, with the searched part of the IP highlighted. Only the IP when nobody has logged in from it. */
+function LoginText({ ip, user, needle = "", title }: { ip: string; user: string | null; needle?: string; title?: string }) {
   const at = needle ? ip.toLowerCase().indexOf(needle) : -1;
-  if (at < 0) return <code>{ip}</code>;
-  return <code>{ip.slice(0, at)}<mark>{ip.slice(at, at + needle.length)}</mark>{ip.slice(at + needle.length)}</code>;
+  const account = user ? <><span className="agent-security__ip-user">{user}</span>@<wbr /></> : null;
+  if (at < 0) return <code title={title}>{account}{ip}</code>;
+  return <code title={title}>{account}{ip.slice(0, at)}<mark>{ip.slice(at, at + needle.length)}</mark>{ip.slice(at + needle.length)}</code>;
 }
 
 /** Everything known about an IP, shown on hover: adds who logged in, on which server, the exact time and where the IP came from. */
@@ -142,15 +143,14 @@ function comparableIp(ip: string): string {
 
 type LastLogin = NonNullable<AgentSecurityResponse["report"]>["logins"][number];
 
-/** Last Login as one strip read left to right: IP, its status in the project list, location, user, then how long ago and the exact time. */
+/** Last Login as one strip read left to right: user@IP, its status in this server's list, location, then how long ago and the exact time. */
 function LastLoginStrip({ login, entry }: { login: LastLogin; entry: LoginIp | null }) {
   const view = entry ? statusView(entry) : null;
   return <div className="agent-security__ip-last" role="group" aria-label={t("Last Login")}>
     <span className="agent-security__ip-last-label"><Clock3 aria-hidden="true" />{t("Last Login")}</span>
-    <code>{login.ip}</code>
+    <LoginText ip={login.ip} user={login.user} />
     {view ? <span className={`status status--${view.tone} agent-security__ip-status`} title={view.hint}><view.Icon aria-hidden="true" />{view.label}</span> : null}
     {entry ? <CountryBadge entry={entry} /> : null}
-    <span className="agent-security__ip-last-user"><User aria-hidden="true" />{login.user}</span>
     <time className="agent-security__ip-last-time" dateTime={new Date(login.at).toISOString()}>
       <strong>{formatRelativeTime(login.at, Date.now(), "narrow")}</strong> · {formatDateTime(login.at)}</time>
   </div>;
@@ -273,7 +273,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, reporting = true, ca
       const view = statusView(entry);
       return <li key={entry.id} className="agent-security__ip-card" aria-busy={busyId === entry.id || undefined}
         data-known-source={entry.status !== "safe" && entry.known_source ? entry.known_source : undefined}>
-        <div className="agent-security__ip-card-head"><code title={describe(entry)}>{entry.ip_address}</code>
+        <div className="agent-security__ip-card-head"><LoginText ip={entry.ip_address} user={entry.last_user} title={describe(entry)} />
           <span className={`status status--${view.tone} agent-security__ip-status`} title={view.hint}><view.Icon aria-hidden="true" />{view.label}</span></div>
         <div className="agent-security__ip-card-meta"><CountryBadge entry={entry} />
           <span className="agent-security__ip-meta">{summarize(entry)}</span></div>
@@ -320,7 +320,7 @@ export function LoginIpList({ agentId, loginIps, learnedAt, reporting = true, ca
         return <li key={entry.id} aria-busy={saving || undefined} data-known-source={entry.status !== "safe" && entry.known_source ? entry.known_source : undefined}>
           <span className={`status status--${view.tone} agent-security__ip-status`} title={view.hint}><view.Icon aria-hidden="true" />{view.label}</span>
           <div className="agent-security__ip-main" title={describe(entry)}>
-            <IpText ip={entry.ip_address} needle={filterNeedle} />
+            <LoginText ip={entry.ip_address} user={entry.last_user} needle={filterNeedle} />
             <CountryBadge entry={entry} />
             <span className="agent-security__ip-meta">{summarize(entry)}</span>
           </div>

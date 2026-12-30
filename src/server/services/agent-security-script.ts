@@ -34,8 +34,9 @@ system_files() {
 # Stat details of each listed file as JSON lines, tagged with group $1. Files are never opened.
 stat_json() {
   while IFS= read -r f; do [ -n "$f" ] && stat -c '%i %s %Y %Z %a %u %g %n' "$f" 2>/dev/null; done | awk -v group="$1" '
-    NF == 8 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ && $5 ~ /^[0-7]+$/ && $6 ~ /^[0-9]+$/ && $7 ~ /^[0-9]+$/ && $8 ~ /^\// && length($8) < 300 && $8 !~ /["\\[:cntrl:]]/ {
-      printf "{\"path\":\"%s\",\"group\":\"%s\",\"inode\":\"%s\",\"size_bytes\":%s,\"modified_at\":%s000,\"changed_at\":%s000,\"mode\":\"%s\",\"uid\":%s,\"gid\":%s}\n", $8, group, $1, $2, $3, $4, $5, $6, $7 }'
+    NF == 8 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^-?[0-9]+$/ && $4 ~ /^[0-9]+$/ && $5 ~ /^[0-7]+$/ && $6 ~ /^[0-9]+$/ && $7 ~ /^[0-9]+$/ && $8 ~ /^\// && length($8) < 300 && $8 !~ /["\\[:cntrl:]]/ {
+      modified = $3 > 0 ? $3 "000" : 0 # A file dated 1970 or earlier: 0, because 0000 is not valid JSON
+      printf "{\"path\":\"%s\",\"group\":\"%s\",\"inode\":\"%s\",\"size_bytes\":%s,\"modified_at\":%s,\"changed_at\":%s000,\"mode\":\"%s\",\"uid\":%s,\"gid\":%s}\n", $8, group, $1, $2, modified, $4, $5, $6, $7 }'
 }
 secret_files() {
   find /root /home /opt /var/www /srv -maxdepth 4 \( -name node_modules -o -name .git -o -name vendor \) -prune -o -type f \
@@ -77,12 +78,25 @@ case "$CA_LINES" in ''|*[!0-9]*) CA_LINES='0' ;; esac
 # 3. SSH logins. Both parts below read sshd "Accepted" lines with these helpers, so recent logins and the history agree.
 TAB="$(printf '\t')"
 NOW_S="$(date +%s)"; NOW_YEAR="$(date +%Y)"
-# Time stamp, method, user and IP of each Accepted line, tab-separated. $1 is text (log files) or unix (journal).
+# Time stamp, method, user and IP of each login line, tab-separated. $1 is text (log files) or unix (journal).
+# "Accepted" must come right after sshd's own name: a stranger can put any other text in the log by using it as a user name.
+# No login is left out for an unusual method, user or IP: unsafe characters are replaced, and the card is cut off fe80::1%eth0.
 accepted_fields() {
-  awk -v mode="$1" '{ for (i = 1; i <= NF; i++) if ($i == "Accepted") break
-    if (i + 5 > NF || length($(i + 3)) > 64 || length($(i + 5)) > 45) next
+  awk -v mode="$1" '{ for (i = 1; i <= NF; i++) if ($i ~ /^sshd(-session)?(\[[0-9]+\])?:$/) break
+    if ($(i + 1) != "Accepted") next
+    for (j = i + 5; j < NF; j++) if ($j == "from") break
+    method = $(i + 2); user = $(i + 4); ip = $(j + 1)
+    gsub(/[^a-z-]/, "-", method); gsub(/[^A-Za-z0-9._@-]/, "_", user); sub(/%.*/, "", ip)
+    if (length(ip) > 45) next
     if (mode == "unix" || $1 ~ /^[0-9][0-9][0-9][0-9]-/) stamp = $1; else stamp = $1 " " $2 " " $3
-    printf "%s\t%s\t%s\t%s\n", stamp, $(i + 1), $(i + 3), $(i + 5) }'
+    printf "%s\t%s\t%s\t%s\n", stamp, substr(method, 1, 40), substr(user, 1, 64), ip }'
+}
+# Up to 20 of those logins, in the same order. The newest of every IP goes in first, so many logins from one IP cannot hide another.
+pick_logins() {
+  awk -F "$TAB" '{ line[NR] = $0; ip[NR] = $4; newest[$4] = NR }
+    END { for (i = NR; i > 0 && n < 20; i--) if (newest[ip[i]] == i) { keep[i] = 1; n++ }
+      for (i = NR; i > 0 && n < 20; i--) if (!(i in keep)) { keep[i] = 1; n++ }
+      for (i = 1; i <= NR; i++) if (i in keep) print line[i] }'
 }
 # Seconds since 1970 for time stamp $2 in mode $1, or nothing when it cannot be read. Classic syslog stamps have no year:
 # date reads them as this year, so one more than a day ahead is from last year (a Dec 31 login read on Jan 1).
@@ -99,18 +113,27 @@ safe_login() {
   case "$2" in ''|*[!A-Za-z0-9._@-]*) return 1 ;; esac
 }
 
-# 3a. Recent successful SSH logins: time, IP, user and method only.
-LOGIN_LINES=''; LOGIN_MODE='text'
-for LOGIN_FILE in /var/log/auth.log /var/log/secure; do
-  if [ -r "$LOGIN_FILE" ]; then LOGIN_LINES="$(tail -n 5000 "$LOGIN_FILE" 2>/dev/null | grep 'sshd.*Accepted ' | tail -n 20)"; break; fi
-done
-if [ -z "$LOGIN_LINES" ] && command -v journalctl >/dev/null 2>&1; then
-  LOGIN_MODE='unix'
-  LOGIN_LINES="$(journalctl -t sshd -t sshd-session --since '-15min' -o short-unix --no-pager 2>/dev/null | grep 'Accepted ' | tail -n 20)"
+# 3a. Recent successful SSH logins: time, IP, user and method only. The journal comes first, and only what root's own programs
+# wrote there (_UID=0), because any user can add a line to the text logs. Those are read when the journal has no login.
+# The journal is read from 15 minutes before the last delivered report, at most a day back, so an outage hides no login.
+LOGIN_ROWS=''; LOGIN_MODE='unix'
+LAST_REPORT_S="$(stat -c %Y "$STATE_DIR/challenge" 2>/dev/null || echo 0)"
+SINCE_MIN="$(((NOW_S - LAST_REPORT_S) / 60 + 15))"
+if [ "$SINCE_MIN" -lt 15 ] || [ "$SINCE_MIN" -gt 1440 ]; then SINCE_MIN='1440'; fi
+if command -v journalctl >/dev/null 2>&1; then
+  LOGIN_ROWS="$(journalctl _UID=0 -t sshd -t sshd-session --since "-$SINCE_MIN"min -o short-unix --no-pager 2>/dev/null | grep 'Accepted ' | accepted_fields unix | pick_logins)"
 fi
-LOGINS_JSON="$(printf '%s\n' "$LOGIN_LINES" | accepted_fields "$LOGIN_MODE" | while IFS="$TAB" read -r stamp method user ip; do
+if [ -z "$LOGIN_ROWS" ]; then
+  LOGIN_MODE='text'
+  for LOGIN_FILE in /var/log/auth.log /var/log/secure; do
+    if [ -r "$LOGIN_FILE" ]; then LOGIN_ROWS="$(tail -n 5000 "$LOGIN_FILE" 2>/dev/null | grep 'sshd.*Accepted ' | accepted_fields text | pick_logins)"; break; fi
+  done
+fi
+LOGINS_JSON="$(printf '%s\n' "$LOGIN_ROWS" | while IFS="$TAB" read -r stamp method user ip; do
   seconds="$(login_seconds "$LOGIN_MODE" "$stamp")"
   case "$seconds" in ''|*[!0-9]*) continue ;; esac
+  # The server goes on from the newest second it has seen, so a second that may still get another login waits for the next run.
+  [ "$seconds" -lt "$((NOW_S - 1))" ] || continue
   case "$method" in ''|*[!a-z-]*) continue ;; esac
   safe_login "$ip" "$user" || continue
   printf '{"at":%s000,"ip":"%s","user":"%s","method":"%s"}\n' "$seconds" "$ip" "$user" "$method"
@@ -127,7 +150,7 @@ if [ -f "$STATE_DIR/send_login_history" ]; then
     if [ -n "$HISTORY_FILES" ]; then
       for f in $HISTORY_FILES; do case "$f" in *.gz) gzip -dc "$f" 2>/dev/null ;; *) cat "$f" 2>/dev/null ;; esac; done | grep 'sshd.*Accepted '
     elif command -v journalctl >/dev/null 2>&1; then
-      journalctl -t sshd -t sshd-session --since '-90d' -o short-unix --no-pager 2>/dev/null | grep 'Accepted '
+      journalctl _UID=0 -t sshd -t sshd-session --since '-90d' -o short-unix --no-pager 2>/dev/null | grep 'Accepted '
     fi
   }
   LOGIN_HISTORY_JSON="[$(history_lines | accepted_fields "$HISTORY_MODE" | awk -F "$TAB" '
@@ -149,7 +172,10 @@ LISTEN_LINES=''
 if command -v ss >/dev/null 2>&1; then LISTEN_LINES="$(ss -ltnp 2>/dev/null | awk 'NR > 1')"
 # netstat -p can add a "(Not all processes could be identified ...)" note, so only its tcp lines are kept.
 elif command -v netstat >/dev/null 2>&1; then LISTEN_LINES="$(netstat -ltnp 2>/dev/null | awk 'NR > 2 && $1 ~ /^tcp/')"; fi
-LISTEN_PORTS="$(printf '%s\n' "$LISTEN_LINES" | awk 'NF { print $4 }' | grep -E '^[][0-9A-Za-z.:%*_-]{1,80}$' | sort -u | head -n 64)"
+# A report holds 64 addresses. The ones other machines can reach (0) come before the local ones (1), which then cannot push them out.
+LISTEN_PORTS="$(printf '%s\n' "$LISTEN_LINES" | awk 'NF { print $4 }' | grep -E '^[][0-9A-Za-z.:%*_-]{1,80}$' | awk '{
+  host = $0; sub(/(%[^:]*)?:[0-9]+$/, "", host); gsub(/[][]/, "", host)
+  own = (host == "::1" || host ~ /^(::ffff:)?127\./) ? 1 : 0; print own " " $0 }' | sort -u | cut -d ' ' -f 2- | head -n 64)"
 PORTS_JSON="$(printf '%s\n' "$LISTEN_PORTS" | awk 'NF { printf "\"%s\"\n", $0 }' | json_list)"
 
 # 5. Program behind each listening address (agent 1.7.0): its process name, or the PM2 app name when PM2 runs it.

@@ -1,17 +1,21 @@
 import { Router, raw, type Request } from "express";
+import { rateLimit, type AugmentedRequest } from "express-rate-limit";
 import type { PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { telemetryPayloadSchema } from "../../shared/contracts.js";
 import type { AppConfig } from "../config.js";
 import { getPool, withTransaction } from "../db.js";
 import { AppError, asyncHandler } from "../errors.js";
 import { safeEqualHex, sha256 } from "../security/crypto.js";
-import { evaluateTelemetryIncidents, recordAgentCondition, resolveHeartbeatIncident } from "../services/incidents.js";
+import { evaluateTelemetryIncidents, recordAgentCondition, resolveHeartbeatIncident, type AgentIdentity } from "../services/incidents.js";
 import { advanceMiddlewareFailures } from "../services/middleware-failures.js";
 import { lockAgentAlerts } from "../services/alert-queue.js";
 import { observeServerUptime } from "../services/server-uptime.js";
 import { applyConfiguredChecks, readAgentChecks } from "../services/check-configuration.js";
 import { skipExcessProcessMemory } from "../services/process-telemetry.js";
-import { processSecurityReport } from "../services/security.js";
+import { processSecurityReport, recordSecurityEvent } from "../services/security.js";
+
+/** A real agent sends one report a minute, or three when it has to retry. */
+const REPORTS_PER_MINUTE = 10;
 
 interface AgentPolicyRow extends RowDataPacket {
   id: string;
@@ -62,6 +66,21 @@ async function authenticateAgent(config: AppConfig, request: Request): Promise<A
   return agent;
 }
 
+function identityOf(agent: AgentPolicyRow): AgentIdentity {
+  return { agentInternalId: agent.id, agentPublicId: agent.public_id, serverName: agent.server_name,
+    projectInternalId: agent.project_id, projectName: agent.project_name };
+}
+
+/**
+ * Reads the report body. Two odd values are repaired, because any user of the monitored server can cause them and would then
+ * invalidate the whole report: a file dated 1970-01-01, which agents before 1.8.0 write as 0000 (not valid JSON), and half an emoji,
+ * as left when text is cut at a length limit, which MySQL refuses to store (each half becomes U+FFFD).
+ */
+function parseReport(body: string): unknown {
+  const report: unknown = JSON.parse(body.replace(/("modified_at":)0+(?=\d)/g, "$1"));
+  return JSON.parse(JSON.stringify(report).replace(/(?<!\\)((?:\\\\)*)\\ud[89a-f][0-9a-f]{2}/g, "$1\\ufffd"));
+}
+
 /**
  * Runs heartbeat collection under the same agent lock used by queue delivery and cancellation.
  * @param {AppConfig} config Database configuration.
@@ -79,9 +98,25 @@ async function withAgentTransaction<T>(config: AppConfig, agent: AgentPolicyRow,
 export function createHeartbeatRouter(config: AppConfig): Router {
   const router = Router();
 
+  // Counted per agent and after its secret is checked, so one server cannot use up the database, or another server's allowance.
+  const reportLimit = rateLimit({
+    windowMs: 60_000, limit: REPORTS_PER_MINUTE, standardHeaders: "draft-8", legacyHeaders: false,
+    keyGenerator: (_request, response) => (response.locals.agent as AgentPolicyRow).id,
+    handler: asyncHandler(async (request, response) => {
+      const agent = response.locals.agent as AgentPolicyRow;
+      // Only the first refused report in each minute reaches the database: it opens the alert or keeps it current.
+      if ((request as AugmentedRequest).rateLimit?.used === REPORTS_PER_MINUTE + 1) {
+        await withAgentTransaction(config, agent, (connection) => recordSecurityEvent(connection, identityOf(agent), "report_flood",
+          `More than ${REPORTS_PER_MINUTE} reports arrived in one minute; the extra ones were refused`, { source_ips: [request.ip] }, Date.now()));
+      }
+      throw new AppError(429, "too_many_reports", `An agent can send ${REPORTS_PER_MINUTE} reports a minute. This one was not saved.`);
+    })
+  });
+
   /**
    * POST /api/v1/agent/heartbeats
    * Accepts an authenticated agent heartbeat with an optional canonical telemetry payload.
+   * Each agent may send 10 a minute. More get 429 without being read or saved, and open the report_flood security alert.
    * @param {Request<{}, {}, Buffer>} request Agent request authenticated by Authorization Bearer credential; body may be empty or JSON telemetry.
    * @param {object} request.body.service_checks Apache and optional legacy-compatible Nginx service results; each contains service_name and status (active, inactive, unknown, disabled).
    * @param {object} request.body.health_probe Middleware API result; disabled outcomes must have null HTTP, latency, and error fields. Configured enabled states must match the payload.
@@ -108,11 +143,15 @@ export function createHeartbeatRouter(config: AppConfig): Router {
    */
   router.post(
     "/",
+    asyncHandler(async (request, response, next) => {
+      response.locals.agent = await authenticateAgent(config, request);
+      next();
+    }),
+    reportLimit,
     raw({ type: () => true, limit: "128kb" }),
     asyncHandler(async (request, response) => {
-      const agent = await authenticateAgent(config, request);
-      const identity = { agentInternalId: agent.id, agentPublicId: agent.public_id, serverName: agent.server_name,
-        projectInternalId: agent.project_id, projectName: agent.project_name };
+      const agent = response.locals.agent as AgentPolicyRow;
+      const identity = identityOf(agent);
       const now = Date.now();
       const rawBody = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
       const hasPayload = rawBody.length > 0;
@@ -153,7 +192,7 @@ export function createHeartbeatRouter(config: AppConfig): Router {
 
       let decoded: unknown;
       try {
-        decoded = JSON.parse(rawBody.toString("utf8"));
+        decoded = parseReport(rawBody.toString("utf8"));
       } catch {
         decoded = null;
       }

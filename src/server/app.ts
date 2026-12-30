@@ -15,6 +15,7 @@ import { createHeartbeatRouter } from "./routes/heartbeat.js";
 import { createInstallDownloadRouter, createInstallLinksRouter } from "./routes/install-links.js";
 import { createProjectsRouter } from "./routes/projects.js";
 import { createSettingsRouter } from "./routes/settings.js";
+import { createTwoFactorRouter } from "./routes/two-factor.js";
 import { createAdminsRouter } from "./routes/admins.js";
 import { createDatabaseHealthProbe, type DatabaseHealth } from "./services/database-health.js";
 import { createAllProjectsMaintenanceRouter, createMaintenanceRouter } from "./routes/maintenance.js";
@@ -99,6 +100,7 @@ export function createApp(config: AppConfig) {
   app.use("/install", createInstallDownloadRouter(config));
   app.use(express.json({ limit: "256kb", strict: true }));
   app.use("/api/v1/auth", createAuthRouter(config));
+  app.use("/api/v1/auth/two-factor", createTwoFactorRouter(config));
   app.use("/api/v1/projects", createProjectsRouter(config));
   app.use("/api/v1/projects", createMaintenanceRouter(config));
   app.use("/api/v1/maintenance/all-projects", createAllProjectsMaintenanceRouter(config));

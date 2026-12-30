@@ -29,7 +29,7 @@ export async function sendTelegramMessage({
     {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 4096), parse_mode: "HTML" }),
+      body: JSON.stringify({ chat_id: chatId, text: text.slice(0, 4096), parse_mode: "HTML", link_preview_options: { is_disabled: true } }),
       signal: AbortSignal.timeout(10_000)
     }
   );

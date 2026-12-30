@@ -54,6 +54,8 @@
   --color-code-surface: #0F1B2D;
   --color-code-ink: #E8EEF7;
   --color-code-muted: #9DAAC0;
+  --color-qr-ground: #FFFFFF;
+  --color-qr-module: #101828;
 
   --color-sidebar: #0F1B2D;
   --color-sidebar-raised: #1A2940;
@@ -82,6 +84,8 @@
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
   --text-base: 1rem;
+  /* Header row of every table and list: one step above the row text (--text-sm). */
+  --text-list-header: var(--text-base);
   --text-md: 1.125rem;
   --text-lg: 1.375rem;
   --text-xl: 1.75rem;

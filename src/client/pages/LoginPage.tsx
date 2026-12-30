@@ -7,6 +7,7 @@ import { InlineLoader } from "../components/Feedback";
 import { useToast } from "../components/ToastProvider";
 import { LanguageToggle } from "../components/LanguageToggle";
 import { ThemeToggle } from "../components/ThemeToggle";
+import { TwoFactorLoginForm } from "../components/TwoFactorLoginForm";
 import { t } from "../i18n";
 
 export function LoginPage() {
@@ -20,11 +21,32 @@ export function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [touched, setTouched] = useState({ email: false, password: false });
+  const [codeStep, setCodeStep] = useState(false);
 
   if (status === "authenticated") return <Navigate to="/projects" replace />;
 
   const emailError = touched.email && !/^\S+@\S+\.\S+$/.test(email) ? t("Enter a valid email address.") : null;
   const passwordError = touched.password && password.length === 0 ? t("Enter your password.") : null;
+
+  const signIn = async (twoFactorCode?: string) => {
+    setSubmitting(true);
+    setError(null);
+    try {
+      await (twoFactorCode ? login(email, password, rememberSession, twoFactorCode) : login(email, password, rememberSession));
+      showToast({ tone: "success", message: t("Signed in.") });
+      navigate("/projects", { replace: true });
+    } catch (cause) {
+      const code = cause instanceof ApiError ? cause.code : null;
+      if (code === "two_factor_required") { setCodeStep(true); return; }
+      // The account was locked or its password changed, so another code cannot help.
+      if (code === "account_locked" || code === "invalid_credentials") setCodeStep(false);
+      const message = cause instanceof ApiError ? cause.message : t("Sign-in failed. Check the central service and try again.");
+      setError(message);
+      showToast({ tone: "error", message });
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -33,19 +55,7 @@ export function LoginPage() {
       showToast({ tone: "error", message: t("Enter a valid email address and password.") });
       return;
     }
-    setSubmitting(true);
-    setError(null);
-    try {
-      await login(email, password, rememberSession);
-      showToast({ tone: "success", message: t("Signed in.") });
-      navigate("/projects", { replace: true });
-    } catch (cause) {
-      const message = cause instanceof ApiError ? cause.message : t("Sign-in failed. Check the central service and try again.");
-      setError(message);
-      showToast({ tone: "error", message });
-    } finally {
-      setSubmitting(false);
-    }
+    await signIn();
   };
 
   return (
@@ -89,6 +99,8 @@ export function LoginPage() {
 
         <section className="login-panel" aria-labelledby="login-title">
           <div className="login-panel__content">
+            {codeStep ? <TwoFactorLoginForm email={email} submitting={submitting} error={error}
+              onSubmit={(code) => void signIn(code)} onSwitch={() => setError(null)} onBack={() => { setCodeStep(false); setError(null); setPassword(""); setTouched({ email: false, password: false }); }} /> : <>
             <div className="login-panel__heading">
               <h1 id="login-title">{t("Sign In")}</h1>
               <p>{t("Continue to the operations workspace with your internal administrator account.")}</p>
@@ -164,6 +176,7 @@ export function LoginPage() {
                 {submitting ? <InlineLoader label={t("Signing In")} /> : t("Sign In")}
               </button>
             </form>
+            </>}
 
             <p className="login-panel__security">
               <ShieldCheck aria-hidden="true" />

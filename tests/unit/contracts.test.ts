@@ -73,7 +73,7 @@ describe("telemetry contract", () => {
     if (parsed.success) expect(parsed.data.database_health?.raw).toEqual({ status: "alive", fragmented_mb: "46.0" });
   });
 
-  it("rejects unsafe raw database response depth", () => {
+  it("leaves out a database part that is not safe to keep, without losing the rest of the report", () => {
     let raw: Record<string, unknown> = { value: true };
     for (let index = 0; index < 11; index += 1) raw = { nested: raw };
     const result = telemetryPayloadSchema.safeParse({
@@ -83,7 +83,8 @@ describe("telemetry contract", () => {
         threads_running: 1, peak_connections: 1, long_queries: 0, db_size_mb: 1, raw
       }
     });
-    expect(result.success).toBe(false);
+    expect(result.data?.database_health).toBeNull();
+    expect(result.data?.metrics).toEqual(validPayload.metrics);
   });
 
   it("rejects guessed aliases and unknown fields", () => {

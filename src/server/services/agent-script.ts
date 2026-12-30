@@ -10,7 +10,7 @@ export interface AgentScriptInput {
   healthRequestTimeoutSeconds: number;
 }
 
-export const AGENT_VERSION = "1.7.0";
+export const AGENT_VERSION = "1.8.0";
 export const APACHE_AUTO_DETECT_LABEL = "auto-detect";
 
 export function shellSingleQuote(value: string): string {
@@ -176,7 +176,8 @@ export function generateAgentScript(input: AgentScriptInput): string {
     "LATENCY_MS='null'",
     "DB_HEALTH_JSON='null'",
     "if [ -n \"$HEALTH_API_URL\" ]; then",
-    "HEALTH_META=\"$(curl --silent --show-error --output \"$HEALTH_BODY_FILE\" --write-out '%{http_code}|%{time_total}' --max-time \"$HEALTH_TIMEOUT\" \"$HEALTH_API_URL\" 2>\"$ERROR_FILE\")\"",
+    "# A reply is saved up to 10 MB (20480 blocks of 512 bytes). Without a limit, an app that never stops sending would fill the disk.",
+    "HEALTH_META=\"$(trap '' XFSZ; ulimit -f 20480 2>/dev/null; curl --silent --show-error --output \"$HEALTH_BODY_FILE\" --write-out '%{http_code}|%{time_total}' --max-time \"$HEALTH_TIMEOUT\" \"$HEALTH_API_URL\" 2>\"$ERROR_FILE\")\"",
     "CURL_EXIT=$?",
     "HTTP_STATUS=\"${HEALTH_META%%|*}\"",
     "LATENCY_MS=\"$(awk -v seconds=\"${HEALTH_META#*|}\" 'BEGIN { if (seconds ~ /^[0-9.]+$/) printf \"%d\", seconds * 1000 }')\"",
@@ -199,11 +200,13 @@ export function generateAgentScript(input: AgentScriptInput): string {
     "    7) HEALTH_ERROR_CODE='connection_error' ;;",
     "    28) HEALTH_ERROR_CODE='timeout' ;;",
     "    35|51|58|60) HEALTH_ERROR_CODE='tls_error' ;;",
+    "    # curl could not save the reply. A full disk gives the same number, so the size decides.",
+    "    23) if [ \"$(wc -c < \"$HEALTH_BODY_FILE\")\" -ge 10485760 ]; then HEALTH_ERROR_CODE='invalid_response'; echo 'The reply is larger than 10 MB.' > \"$ERROR_FILE\"; fi ;;",
     "    *) HEALTH_ERROR_CODE='unknown_error' ;;",
     "  esac",
     "fi",
     "if [ \"$HEALTH_OUTCOME\" != 'healthy' ]; then",
-    "  ERROR_MESSAGE=\"$(head -c 400 \"$ERROR_FILE\" 2>/dev/null | tr '\\r\\n' ' ')\"",
+    "  ERROR_MESSAGE=\"$(head -c 400 \"$ERROR_FILE\" 2>/dev/null | tr '\\000-\\037\\177' ' ')\"",
     "fi",
     "",
     "fi",
@@ -262,11 +265,11 @@ export function generateAgentScript(input: AgentScriptInput): string {
     "APACHE_STATUS='unknown'",
     "if [ -x '/opt/lampp/lampp' ]; then",
     "  APACHE_SERVICE_NAME='lampp-apache'",
-    "  LAMPP_STATUS=\"$(LC_ALL=C /opt/lampp/lampp status 2>/dev/null)\"",
-    "  case \"$LAMPP_STATUS\" in",
-    "    *'Apache is not running.'*) APACHE_STATUS='inactive' ;;",
-    "    *'Apache is running.'*) APACHE_STATUS='active' ;;",
-    "  esac",
+    "  # Looks for the running program and never runs LAMPP's own status command: anyone who can change a file in /opt/lampp",
+    "  # could then run commands as root. Only root sees every program, so without root a missing one stays unknown.",
+    "  LAMPP_DIR=\"$(readlink -f /opt/lampp)\"",
+    "  if ls -l /proc/[0-9]*/exe 2>/dev/null | sed 's/.* -> //; s/ (deleted)$//' | grep '/httpd[^/]*$' | grep -qF \"$LAMPP_DIR/\"; then APACHE_STATUS='active'",
+    "  elif [ \"$(id -u)\" = '0' ]; then APACHE_STATUS='inactive'; fi",
     "elif command -v systemctl >/dev/null 2>&1; then",
     "  for APACHE_CANDIDATE in apache2 httpd; do",
     "    service_state \"$APACHE_CANDIDATE\"",

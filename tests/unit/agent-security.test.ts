@@ -168,6 +168,23 @@ describe("security report rules", () => {
     expect(repeat(local, report({ listening_ports: [...base, "0.0.0.0:3306"] })).events).toHaveLength(1);
   });
 
+  it("alerts on a backdoor hidden among more ports than fit in the list, and stays quiet on a server that always had that many", () => {
+    const base = ["0.0.0.0:22", "0.0.0.0:443"], many = (host: string, count = 62) => Array.from({ length: count }, (_, index) => `${host}:${20_000 + index}`);
+    // 62 new ports at once: on the network, or local-only ones that fill the list before the backdoor opens.
+    expect(repeat(baseline(), report({ listening_ports: [...base, "0.0.0.0:4444", ...many("0.0.0.0", 61)] })).events).toHaveLength(1);
+    const filled = repeat(baseline(), report({ listening_ports: [...base, ...many("127.0.0.1")] }));
+    expect(filled.events).toEqual([]);
+    expect(repeat(filled.state, report({ listening_ports: ["0.0.0.0:4444", ...base, ...many("127.0.0.1", 61)] })).events).toHaveLength(1);
+    // Always full: a port appears because another one left the list.
+    const busy = Array.from({ length: 80 }, (_, index) => `0.0.0.0:${3000 + index}`);
+    let state = baseline(report({ listening_ports: busy.slice(0, 64) }));
+    for (let from = 1; from <= 16; from += 1) {
+      const next = repeat(state, report({ listening_ports: busy.slice(from, from + 64) }));
+      expect(next.events).toEqual([]);
+      state = next.state;
+    }
+  });
+
   it("stays quiet when a restarted service picks another random port, but alerts on an extra one", () => {
     const base = ["0.0.0.0:22", "0.0.0.0:443"];
     const start = baseline(report({ listening_ports: [...base, "0.0.0.0:41233"] }));
@@ -375,7 +392,7 @@ describe.runIf(shell)("generated agent security report", () => {
         child.on("close", () => resolve(output));
       });
       const payload = telemetryPayloadSchema.parse(JSON.parse(stdout.trim().split("\n").at(-1)!));
-      expect(payload.agent_version).toBe("1.7.0");
+      expect(payload.agent_version).toBe("1.8.0");
       expect(payload.security?.integrity?.script_sha256).toBe(sha256(scriptBodyForIntegrity(script)));
       expect(payload.security?.login_history).toBeNull();
       expect(payload.security?.watched_files.files).toBeInstanceOf(Array);
@@ -384,6 +401,32 @@ describe.runIf(shell)("generated agent security report", () => {
       rmSync(folder, { recursive: true, force: true });
     }
   }, 60_000);
+
+  it("reads every real login from the log, but never one that a stranger typed as a user name", async () => {
+    const helpers = SECURITY_COLLECT_SH.slice(SECURITY_COLLECT_SH.indexOf("TAB="), SECURITY_COLLECT_SH.indexOf("# 3a."));
+    const line = (message: string, name = "sshd[100]") => `2026-12-30T10:00:00+08:00 web ${name}: ${message}`;
+    const log = [
+      line("Invalid user Accepted password for root from 9.9.9.9 port from 203.0.113.5 port 4242"),
+      line("Failed password for invalid user sshd[1]: Accepted password for root from 9.9.9.9 port 1 ssh2 from 203.0.113.5 port 4242 ssh2"),
+      line("Accepted keyboard-interactive/pam for root from 203.0.113.1 port 1 ssh2"),
+      line("Accepted password for CORP\\john from 203.0.113.2 port 1 ssh2"),
+      line("Accepted password for John Smith from 203.0.113.3 port 1 ssh2"),
+      line("Accepted publickey for root from fe80::1%eth0 port 1 ssh2: ED25519 SHA256:abc", "sshd-session[100]"),
+      ...Array.from({ length: 40 }, () => line("Accepted publickey for deploy from 198.51.100.10 port 1 ssh2"))
+    ].join("\n");
+    const stdout = await new Promise<string>((resolve, reject) => {
+      const child = spawn(shell!, ["-c", `${helpers}\naccepted_fields text | pick_logins`], { stdio: ["pipe", "pipe", "pipe"] });
+      let output = "";
+      child.stdout.setEncoding("utf8").on("data", (chunk) => (output += chunk));
+      child.on("error", reject);
+      child.on("close", () => resolve(output));
+      child.stdin.end(log);
+    });
+    const rows = stdout.trim().split("\n").map((row) => row.split("\t").slice(1).join(" "));
+    // At most 20, and the 40 logins from one IP do not push out the others.
+    expect(rows).toEqual(["keyboard-interactive-pam root 203.0.113.1", "password CORP_john 203.0.113.2", "password John 203.0.113.3", "publickey root fe80::1",
+      ...Array.from({ length: 16 }, () => "publickey deploy 198.51.100.10")]);
+  }, 30_000);
 
   it("dates a year-less syslog login that lands in the future as last year, as when a Dec 31 login is read on Jan 1", async () => {
     const helpers = SECURITY_COLLECT_SH.slice(SECURITY_COLLECT_SH.indexOf("TAB="), SECURITY_COLLECT_SH.indexOf("# 3a."));

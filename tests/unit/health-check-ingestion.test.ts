@@ -91,4 +91,29 @@ describe("Health result persistence", () => {
     expect(response.status).toBe(422);expect(response.body.heartbeat_accepted).toBe(true);
     expect(recordAgentCondition).toHaveBeenCalledWith(expect.anything(),expect.anything(),expect.objectContaining({type:"telemetry_invalid"}),expect.any(Number));
   });
+  it("saves 10 reports a minute from one agent, refuses more, and raises one alert for them",async()=>{
+    const server=app(null),send=(secret=credential)=>request(server).post("/").set("authorization",`Bearer ${secret}`).send();
+    for(let n=0;n<10;n++) expect((await send()).status).toBe(202);
+    execute.mockClear();vi.mocked(recordAgentCondition).mockClear();
+    for(let n=0;n<3;n++) expect(await send()).toMatchObject({status:429,body:{error:{code:"too_many_reports"}}});
+    expect(execute.mock.calls.some(([sql])=>sql.includes("INSERT INTO heartbeat_events"))).toBe(false);
+    expect(vi.mocked(recordAgentCondition).mock.calls.map(([,,condition])=>condition.type)).toEqual(["report_flood"]);
+    // Someone without the secret is turned away first and cannot use up the agent's reports.
+    expect((await send(`ag_${id}.wrong`)).status).toBe(401);
+  });
+  it("accepts a report with odd values that any user of the server can cause",async()=>{
+    const file={path:"/home/u/my\u00a0key/.aws/credentials",group:"secret",inode:"1",size_bytes:9.3e18,modified_at:0,changed_at:1000,mode:"0",uid:0,gid:0};
+    const odd={...body,health_probe:{...body.health_probe,outcome:"unhealthy",http_status_code:999,error_code:"http_status_error"},
+      database_health:{...body.database_health,message:"cut in half \ud83d"},top_processes:[{command:"",cpu_percent:99,memory_percent:1}],
+      filesystems:[{filesystem:"s3fs",mount_point:"/",total_bytes:2**64,available_bytes:2**64,inode_used_percent:null}],
+      security:{integrity:null,cloud_assist:{installed:false,task_ids:[],script_line_count:0},logins:[],login_history:null,listening_ports:[],port_processes:[],
+        watched_files:{scanned_at:null,files:[file]}}};
+    // Agents before 1.8.0 write a file date of 1970-01-01 like this.
+    const text=JSON.stringify(odd).replace('"modified_at":0','"modified_at":0000');
+    const response=await request(app(null)).post("/").set("authorization",`Bearer ${credential}`).set("content-type","application/json").send(text);
+    expect(response.status,JSON.stringify(response.body)).toBe(202);
+    const saved=execute.mock.calls.find(([sql])=>sql.includes("INSERT INTO metric_samples"))![1];
+    expect(saved.find((value:unknown)=>String(value).includes("cut in half"))).toContain("cut in half \ufffd");
+    expect(saved).toContain(JSON.stringify([{command:"(no name)",cpu_percent:99,memory_percent:1}]));
+  });
 });

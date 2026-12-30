@@ -1,5 +1,6 @@
 import { STATUS_CODES } from "node:http";
 import { formatServerUptime, SERVER_RESTART_INCIDENT_TYPE } from "../../shared/uptime.js";
+import { shorten } from "./shorten.js";
 
 /** Values looked up at send time; every field is optional so a missing row only drops its line. */
 export interface TelegramSendContext {
@@ -33,7 +34,7 @@ const ALERT_TITLES: Record<string, string> = {
   cloud_assist_task: "Cloud Assistant Command Ran",
   unknown_login: "Login From New IP", file_changed: "Watched File Changed",
   listening_ports_changed: "Listening Ports Changed", agent_script_modified: "Agent Script Modified",
-  ftp_open: "FTP Port Open"
+  report_flood: "Too Many Reports", ftp_open: "FTP Port Open"
 };
 
 const RECOVERY_TITLES: Record<string, string> = {
@@ -96,6 +97,12 @@ function duration(ms: number): string {
 
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 const kv = (label: string, value: string, note = "") => `${label}: <b>${escapeHtml(value)}</b>${note ? ` ${escapeHtml(note)}` : ""}`;
+/**
+ * Like kv, for text the monitored server sent. Telegram never makes a link of text inside <code>, so a hacked server cannot post one.
+ * Line breaks and invisible characters become spaces, so the text cannot pass for other lines of the message.
+ */
+const reported = (label: string, value: string, note = "") =>
+  `${label}: <code>${escapeHtml(shorten(value.replace(/[\s\p{C}]+/gu, " ").trim(), 600))}</code>${note ? ` ${escapeHtml(note)}` : ""}`;
 
 /** Converts stored validation diagnostics into clear Telegram copy without changing the stored error. */
 export function telemetryDetails(value: unknown): string {
@@ -160,8 +167,8 @@ function alertLines(type: string, details: Record<string, unknown>, context: Tel
       observed(); break;
     }
     case "database_not_alive": {
-      if (details.database_status != null) lines.push(kv("Reported Status", String(details.database_status)));
-      if (typeof details.database_message === "string" && details.database_message.trim()) lines.push(kv("Message", details.database_message));
+      if (details.database_status != null) lines.push(reported("Reported Status", String(details.database_status)));
+      if (typeof details.database_message === "string" && details.database_message.trim()) lines.push(reported("Message", details.database_message));
       const used = num(details.connection_count), max = num(details.connection_max);
       if (used !== null && max !== null) lines.push(kv("Connections", String(used), `of ${max}`));
       observed(); break;
@@ -182,7 +189,7 @@ function alertLines(type: string, details: Record<string, unknown>, context: Tel
       lines.push("The agent is online, but its last report had no metrics, so RAM, Storage and Load checks are paused.");
       observed(); break;
     case "telemetry_invalid":
-      lines.push(kv("Problem", telemetryDetails(details.validation_error)));
+      lines.push(reported("Problem", telemetryDetails(details.validation_error)));
       lines.push("The agent is online. This report’s metrics were rejected, so resource checks are paused until a valid report arrives.");
       observed(); break;
     case SERVER_RESTART_INCIDENT_TYPE: {
@@ -195,15 +202,15 @@ function alertLines(type: string, details: Record<string, unknown>, context: Tel
     case "cloud_assist_task": {
       const count = num(details.task_count), ids = strings(details.task_ids).slice(-5);
       if (count !== null) lines.push(kv("Commands", String(count)));
-      if (ids.length) lines.push(kv("Task IDs", ids.join(", ")));
+      if (ids.length) lines.push(reported("Task IDs", ids.join(", ")));
       lines.push("Someone ran a command as root through Alibaba Cloud Assistant. If it wasn’t your team, disable the AccessKey now.");
       observed(); break;
     }
     case "unknown_login": {
       const ips = strings(details.ips).slice(0, 5);
-      if (ips.length) lines.push(kv("IP", ips.join(", ")));
+      if (ips.length) lines.push(reported("IP", ips.join(", ")));
       const unsafe = strings(details.unsafe_ips).slice(0, 5);
-      if (unsafe.length) lines.push(kv("Marked Unsafe", unsafe.join(", ")));
+      if (unsafe.length) lines.push(reported("Marked Unsafe", unsafe.join(", ")));
       lines.push("An SSH login came from an IP this project hasn’t seen before, or one marked unsafe. Open the agent page to acknowledge the IP or mark it unsafe; if you don’t recognise it, block it and rotate keys.");
       observed(); break;
     }
@@ -211,15 +218,15 @@ function alertLines(type: string, details: Record<string, unknown>, context: Tel
       const added = strings(details.ports_added), removed = strings(details.ports_removed);
       const programs = details.port_programs && typeof details.port_programs === "object" ? details.port_programs as Record<string, unknown> : {};
       const named = added.map((address) => typeof programs[address] === "string" ? `${address} · ${programs[address] as string}` : address);
-      if (added.length) lines.push(kv("New Ports", named.join(", ")));
-      if (removed.length) lines.push(kv("Closed Ports", removed.join(", ")));
+      if (added.length) lines.push(reported("New Ports", named.slice(0, 10).join(", "), added.length > 10 ? `and ${added.length - 10} more` : ""));
+      if (removed.length) lines.push(reported("Closed Ports", removed.join(", ")));
       lines.push("A port that was never open before can now be reached from the network. If nobody on your team opened it, it can be a backdoor.");
       observed(); break;
     }
     case "file_changed": {
       const changes = Array.isArray(details.changes) ? details.changes as { path?: unknown; changes?: unknown }[] : [];
       for (const change of changes.slice(0, 3)) {
-        if (typeof change.path === "string") lines.push(kv("File", change.path, `· ${strings(change.changes).join(", ")}`));
+        if (typeof change.path === "string") lines.push(reported("File", change.path, `· ${strings(change.changes).join(", ")}`));
       }
       const count = num(details.change_count);
       if (count !== null && count > 3) lines.push(kv("More Files", String(count - 3)));
@@ -232,6 +239,12 @@ function alertLines(type: string, details: Record<string, unknown>, context: Tel
       lines.push("The Server Check agent may have been tampered with. If your team edited it, acknowledge the alert to trust it as it is now. If not, reinstall it from the portal and check who has root access.");
       observed(); break;
     }
+    case "report_flood": {
+      const ips = strings(details.source_ips).slice(-5);
+      if (ips.length) lines.push(reported("Sent From", ips.join(", ")));
+      lines.push("This server’s secret sends more reports than its agent ever does, so the extra ones are refused. The server may be hacked, or someone else has the secret. Check the server, then rotate its secret.");
+      observed(); break;
+    }
     case "ftp_open":
       lines.push("Port 21 is listening. FTP sends passwords in plain text; close it unless you really need it.");
       observed(); break;
@@ -240,10 +253,10 @@ function alertLines(type: string, details: Record<string, unknown>, context: Tel
       const name = typeof details.service_name === "string" ? details.service_name : null;
       const label = service === "apache" ? "Apache" : "Nginx";
       if (service && type.endsWith("_inactive")) {
-        if (name) lines.push(kv("Service", name, "· inactive"));
+        if (name) lines.push(reported("Service", name, "· inactive"));
         lines.push("The web server is installed but not running.");
       } else if (service && type.endsWith("_unknown")) {
-        if (name) lines.push(kv("Service", name, "· status unreadable"));
+        if (name) lines.push(reported("Service", name, "· status unreadable"));
         lines.push(`The agent couldn’t read this service’s status, so ${label} may still be running.`);
       } else if (service && type.endsWith("_not_installed")) {
         lines.push(`The ${label} check is on for this server, but ${label} isn’t installed. Install it, or turn the ${label} check off for this agent.`);
@@ -278,7 +291,7 @@ function recoveryLines(type: string, context: TelegramSendContext, remaining: nu
     lines.push("Valid metrics are arriving again, and resource checks have resumed.");
   } else if (service) {
     const check = context.service_checks?.[service];
-    if (check?.service_name && check.status) lines.push(kv("Service", check.service_name, `· ${check.status}`));
+    if (check?.service_name && check.status) lines.push(reported("Service", check.service_name, `· ${check.status}`));
   }
 
   if (remaining > 0) {
@@ -309,12 +322,14 @@ export function telegramText(payload: Record<string, unknown>, now = Date.now())
   const header = `<b>${recovery ? "🟢 RECOVERED" : marker(severity)} · ${escapeHtml(title)}</b>`;
   const body = recovery ? recoveryLines(type, context, Number(payload.remaining_open_incidents ?? 0), now)
     : alertLines(type, details, context, num(payload.observed_at), now);
-  return [header, escapeHtml(`${serverName} · Project ${projectName}`), "", ...withDescriptionLast(body)].join("\n").slice(0, 4096);
+  // Adds whole lines only: Telegram refuses a message that is cut inside a tag, and then the alert would never arrive.
+  return [header, escapeHtml(`${serverName} · Project ${projectName}`), "", ...withDescriptionLast(body)]
+    .reduce((text, line) => text.length + line.length < 4096 ? `${text}\n${line}` : text);
 }
 
 /** Value lines first, then a blank line, then the plain-sentence description, so the description never sits tight under the values. */
 function withDescriptionLast(body: string[]): string[] {
-  const isValue = (line: string) => line.includes(": <b>");
+  const isValue = (line: string) => /: <(?:b|code)>/.test(line);
   const values = body.filter(isValue), description = body.filter(line => !isValue(line));
   return values.length && description.length ? [...values, "", ...description] : [...values, ...description];
 }
@@ -323,4 +338,20 @@ function withDescriptionLast(body: string[]): string[] {
 export function telegramTestText(now = Date.now()): string {
   return ["<b>✅ TEST · Telegram Connected</b>", "Server Monitor", "",
     ...withDescriptionLast([kv("Sent", formatTelegramTime(now)), "Alerts and recoveries for every project will arrive in this chat."])].join("\n");
+}
+
+/** The alert for an account locked by failed sign-ins. A wrong two-factor code means the password was right, so that one is critical. */
+export function accountLockedText({ email, ipAddress, cause, lockedUntil }: {
+  email: string; ipAddress: string | null; cause: "wrong_password" | "wrong_two_factor_code"; lockedUntil: number;
+}): string {
+  const passwordKnown = cause === "wrong_two_factor_code";
+  return [`<b>${marker(passwordKnown ? "critical" : "warning")} · Account Locked</b>`, "Server Monitor · Sign-In", "",
+    ...withDescriptionLast([
+      kv("Account", email),
+      ...(ipAddress ? [kv("Last IP", ipAddress)] : []),
+      kv("Locked Until", formatTelegramTime(lockedUntil)),
+      passwordKnown
+        ? "Too many failed sign-ins. The last one had the correct password but a wrong two-factor code. If this wasn’t the account owner, change the password now."
+        : "Too many failed sign-ins. If this wasn’t a team member, someone may be guessing the password."
+    ])].join("\n");
 }

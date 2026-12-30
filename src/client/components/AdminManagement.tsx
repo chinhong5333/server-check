@@ -5,6 +5,7 @@ import { MemberPermissionSummary } from "./MemberPermissionSummary";
 import { MemberStatusButton } from "./MemberStatusButton";
 import { RequirePasswordChangeButton } from "./RequirePasswordChangeButton";
 import { ResetMemberPasswordButton } from "./ResetMemberPasswordButton";
+import { ResetMemberTwoFactorButton } from "./ResetMemberTwoFactorButton";
 import { useAuth } from "../auth/AuthProvider";
 import { PermissionChecklist } from "./PermissionChecklist";
 import { EditMemberPermissions } from "./EditMemberPermissions";
@@ -17,7 +18,7 @@ import { formatCount } from "../lib/format";
 import { t } from "../i18n";
 
 export function AdminManagement() {
-  const load = useCallback(() => apiFetch<Array<{ id: string; email: string; role: "admin" | "sub_admin"; enabled: boolean; must_change_password: boolean; permissions: Permission[]; created_at: number }>>("/api/v1/admins"), []);
+  const load = useCallback(() => apiFetch<Array<{ id: string; email: string; role: "admin" | "sub_admin"; enabled: boolean; must_change_password: boolean; two_factor_enabled: boolean; permissions: Permission[]; created_at: number }>>("/api/v1/admins"), []);
   const admins = useApiResource("administrators", load);
   const { user } = useAuth();
   const [email, setEmail] = useState("");
@@ -71,10 +72,10 @@ export function AdminManagement() {
           <thead><tr><th scope="col">{t("Email Address")}</th><th scope="col">{t("Role")}</th><th scope="col">{t("Permissions")}</th><th scope="col">{t("Joined")}</th><th scope="col">{t("Actions")}</th></tr></thead>
           <tbody>{admins.data!.map((admin) => <tr key={admin.id}>
             <th scope="row" data-label={t("Email Address")}><span className="team-member-identity"><span className="team-member-avatar"><UserRound aria-hidden="true" /></span><strong>{admin.email}</strong></span></th>
-            <td data-label={t("Role")}><span className="team-member-role">{admin.role === "sub_admin" ? t("Sub-Admin") : t("Admin")}</span>{admin.role === "sub_admin" && <span className={`member-status ${admin.enabled ? "member-status--enabled" : "member-status--disabled"}`}>{admin.enabled ? t("Enabled") : t("Disabled")}</span>}{admin.must_change_password && <span className="member-status member-status--pending">{t("Password Change Required")}</span>}</td>
+            <td data-label={t("Role")}><span className="team-member-role">{admin.role === "sub_admin" ? t("Sub-Admin") : t("Admin")}</span>{admin.role === "sub_admin" && <span className={`member-status ${admin.enabled ? "member-status--enabled" : "member-status--disabled"}`}>{admin.enabled ? t("Enabled") : t("Disabled")}</span>}{admin.must_change_password && <span className="member-status member-status--pending">{t("Password Change Required")}</span>}{admin.two_factor_enabled && <span className="member-status member-status--enabled">{t("Two-Factor On")}</span>}</td>
             <td data-label={t("Permissions")}>{admin.role !== "sub_admin" ? t("Full Access") : <MemberPermissionSummary member={admin} />}</td>
             <td data-label={t("Joined")}>{admin.created_at ? <DateTimeStamp value={admin.created_at} /> : <span>--</span>}</td>
-            <td data-label={t("Actions")}>{admin.id === user?.id ? <span>—</span> : <div className="member-actions">{admin.role === "sub_admin" && <><EditMemberPermissions member={admin} onSaved={admins.reload} /><MemberStatusButton member={admin} onSaved={admins.reload} /></>}<ResetMemberPasswordButton member={admin} onSaved={admins.reload} /></div>}</td>
+            <td data-label={t("Actions")}>{admin.id === user?.id ? <span>—</span> : <div className="member-actions">{admin.role === "sub_admin" && <><EditMemberPermissions member={admin} onSaved={admins.reload} /><MemberStatusButton member={admin} onSaved={admins.reload} /></>}<ResetMemberPasswordButton member={admin} onSaved={admins.reload} />{admin.two_factor_enabled && <ResetMemberTwoFactorButton member={admin} onSaved={admins.reload} />}</div>}</td>
           </tr>)}</tbody>
         </table></div>)}
     </div>

@@ -13,6 +13,7 @@ vi.mock("../../src/client/auth/AuthProvider", () => ({
   })
 }));
 
+import { ApiError } from "../../src/client/api";
 import { ToastProvider } from "../../src/client/components/ToastProvider";
 import { LoginPage } from "../../src/client/pages/LoginPage";
 
@@ -67,5 +68,39 @@ describe("login submit feedback", () => {
     );
     expect(await screen.findByText("Projects collection")).toBeInTheDocument();
     expect(within(notifications).getByRole("status")).toHaveTextContent("Signed in.");
+  });
+
+  it("asks for a two-factor code after a correct password and signs in with it", async () => {
+    loginMock.mockRejectedValueOnce(new ApiError(401, "two_factor_required", "Enter the code from your authenticator app."))
+      .mockRejectedValueOnce(new ApiError(401, "two_factor_invalid", "That code is incorrect or was already used. Enter a new code."));
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={["/login"]}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/projects" element={<p>Projects collection</p>} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>
+    );
+    fireEvent.change(screen.getByLabelText("Email Address"), { target: { value: "operator@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign In" }));
+
+    const code = await screen.findByLabelText("Authentication Code");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(code).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter the 6-digit code.");
+    fireEvent.change(code, { target: { value: "123 456" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    await waitFor(() => expect(code).toHaveValue(""));
+    expect(loginMock).toHaveBeenLastCalledWith("operator@example.com", "secret", false, "123456");
+
+    fireEvent.click(screen.getByRole("button", { name: "Use A Recovery Code" }));
+    fireEvent.change(screen.getByLabelText("Recovery Code"), { target: { value: "abcd-efgh-2345-mnop" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+    expect(await screen.findByText("Projects collection")).toBeInTheDocument();
+    expect(loginMock).toHaveBeenLastCalledWith("operator@example.com", "secret", false, "ABCDEFGH2345MNOP");
   });
 });

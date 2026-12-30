@@ -35,12 +35,16 @@ describe("agent script generator", () => {
     expect(script).toContain("/proc/meminfo");
     expect(script).toContain("/proc/loadavg");
     expect(script).toContain("df -PkP -x tmpfs -x devtmpfs");
-    expect(script).toContain("/opt/lampp/lampp status");
+    // Root never runs LAMPP's own file: anyone who can write to /opt/lampp would then become root.
+    expect(script).not.toMatch(/\/opt\/lampp\/lampp(?!')/);
+    expect(script).toContain("ls -l /proc/[0-9]*/exe");
+    // The app's reply is limited to 10 MB.
+    expect(script).toContain("trap '' XFSZ; ulimit -f 20480");
     expect(script).toContain("for APACHE_CANDIDATE in apache2 httpd");
     // One systemctl call per service, parsed without --value so CentOS 7 era systemd works.
     expect(script).toContain("--property=LoadState,ActiveState");
     expect(script).not.toContain("ActiveState --value");
-    expect(script.indexOf("/opt/lampp/lampp status")).toBeLessThan(
+    expect(script.indexOf("/opt/lampp/lampp")).toBeLessThan(
       script.indexOf('APACHE_STATUS="$SERVICE_STATE"')
     );
     expect(script).not.toContain("APACHE_SERVICE_NAME='apache2'");

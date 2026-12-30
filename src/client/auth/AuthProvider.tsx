@@ -14,7 +14,8 @@ import { t } from "../i18n";
 interface AuthContextValue {
   user: AuthenticatedUser | null;
   status: "loading" | "authenticated" | "anonymous";
-  login: (email: string, password: string, rememberSession: boolean) => Promise<void>;
+  /** Rejects with ApiError code two_factor_required when the password is right but the account also needs a code. */
+  login: (email: string, password: string, rememberSession: boolean, twoFactorCode?: string) => Promise<void>;
   logout: () => Promise<void>;
   restore: () => Promise<void>;
 }
@@ -62,10 +63,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, [status, applySession, clearSession]);
 
-  const login = useCallback(async (email: string, password: string, rememberSession: boolean) => {
+  const login = useCallback(async (email: string, password: string, rememberSession: boolean, twoFactorCode?: string) => {
     const session = await apiFetch<SessionResponse>("/api/v1/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password, remember_session: rememberSession })
+      body: JSON.stringify({ email, password, remember_session: rememberSession, two_factor_code: twoFactorCode })
     });
     applySession(session);
   }, [applySession]);

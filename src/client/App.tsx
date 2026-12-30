@@ -11,6 +11,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { PlatformSettingsPage } from "./pages/PlatformSettingsPage";
 import { AgentSetupSettingsPage } from "./pages/AgentSetupSettingsPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
+import { TwoFactorPage } from "./pages/TwoFactorPage";
 import { ProjectProvider } from "./projects/ProjectProvider";
 import { AccountPage } from "./pages/AccountPage";
 import { AdminManagementPage } from "./pages/AdminManagementPage";
@@ -74,6 +75,7 @@ function ProtectedApplication() {
         <Routes>
           <Route path="/account" element={<Navigate to="/settings/password" replace />} />
           <Route path="/settings/password" element={<AccountPage />} />
+          <Route path="/settings/two-factor" element={<TwoFactorPage />} />
           <Route path="/projects" element={<ProjectsPage />} />
           <Route path="/agent-view" element={<AgentViewPage />} />
           <Route path="/settings" element={<Navigate to={hasPermission(user, "edit_global_settings") ? "/settings/telegram" : "/settings/password"} replace />} />

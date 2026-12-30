@@ -55,6 +55,29 @@ describe("Telegram message text", () => {
   it("names the program behind a new port, and leaves ports without one as they are", () => {
     const text = telegramText({ ...base, severity: "critical", incident_type: "listening_ports_changed", observed_at: at(1, 32),
       details: { ports_added: ["*:7001", "0.0.0.0:4444"], port_programs: { "*:7001": "PM2 (o2ramp-api)" } } }, at(1, 33));
-    expect(text).toContain("New Ports: <b>*:7001 · PM2 (o2ramp-api), 0.0.0.0:4444</b>");
+    expect(text).toContain("New Ports: <code>*:7001 · PM2 (o2ramp-api), 0.0.0.0:4444</code>");
+  });
+
+  it("shows text from the server as code on one line, so it cannot hold a link or look like another line", () => {
+    const text = telegramText({ ...base, severity: "critical", incident_type: "database_not_alive", observed_at: at(1, 32),
+      details: { database_status: "down", database_message: "Log in at https://evil.example\n\n<b>🟢 RECOVERED</b>\u202e @someone" } }, at(1, 33));
+    expect(text).toContain("Message: <code>Log in at https://evil.example &lt;b&gt;🟢 RECOVERED&lt;/b&gt; @someone</code>");
+    expect(text.replace(/<code>.*?<\/code>/g, "")).not.toMatch(/https?:|@/);
+  });
+
+  it("leaves out whole lines when a message would be too long, because Telegram refuses one with a cut tag", () => {
+    const changes = Array.from({ length: 10 }, (_, n) => ({ path: `/home/${"&".repeat(290)}${n}`, changes: ["content"] }));
+    const text = telegramText({ ...base, severity: "critical", incident_type: "file_changed", observed_at: at(1, 32), details: { change_count: 10, changes } }, at(1, 33));
+    expect(text.length).toBeLessThanOrEqual(4096);
+    expect(text).toContain("File: <code>/home/&amp;");
+    for (const tag of ["b", "code"]) expect(text.split(`<${tag}>`).length).toBe(text.split(`</${tag}>`).length);
+    expect(text).not.toMatch(/&[a-z]*$/);
+  });
+
+  it("says what to do when a server sends far too many reports", () => {
+    const text = telegramText({ ...base, severity: "critical", incident_type: "report_flood", observed_at: at(1, 32), details: { source_ips: ["203.0.113.7"] } }, at(1, 33));
+    expect(text).toContain("<b>🔴 CRITICAL · Too Many Reports</b>");
+    expect(text).toContain("Sent From: <code>203.0.113.7</code>");
+    expect(text).toContain("rotate its secret");
   });
 });

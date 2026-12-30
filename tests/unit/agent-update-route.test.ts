@@ -38,6 +38,7 @@ vi.mock("../../src/server/middleware/csrf.js", () => ({
 
 import { errorHandler } from "../../src/server/errors.js";
 import { createProjectsRouter } from "../../src/server/routes/projects.js";
+import { SECURITY_EVENT_TYPES } from "../../src/shared/security.js";
 
 const config: AppConfig = {
   nodeEnv: "test",
@@ -293,8 +294,13 @@ describe("agent settings update route", () => {
     const credentialUpdate = statements.find((sql) => sql.includes("UPDATE agents"));
     expect(credentialUpdate).toContain("credential_hash");
     expect(credentialUpdate).toContain("health_api_url");
-    expect(statements.some((sql) => sql.includes("UPDATE incidents"))).toBe(true);
-    expect(statements.some((sql) => sql.includes("UPDATE notification_outbox"))).toBe(true);
+    // A hacked server's new script learns the server as it is, so its security alerts and their messages must stay.
+    for (const target of ["UPDATE incidents", "UPDATE notification_outbox"]) {
+      const [sql, values] = transactionExecuteMock.mock.calls.find(([statement]) => String(statement).includes(target))!;
+      expect(sql).toMatch(/incident_type NOT IN \((\?, )+\?\)/);
+      expect(values).toEqual(expect.arrayContaining([...SECURITY_EVENT_TYPES]));
+      expect(String(sql).match(/\?/g)).toHaveLength(values.length);
+    }
     expect(statements.some((sql) => sql.includes("'agent.credential.rotate'"))).toBe(true);
   });
 

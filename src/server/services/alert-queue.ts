@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { PoolConnection, RowDataPacket } from "mysql2/promise";
 
 /** Serializes collection, recovery, cancellation, and delivery for one active agent. */
@@ -10,16 +9,6 @@ export async function lockAgentAlerts(connection: PoolConnection, agentId: strin
   return rows[0];
 }
 
-/** Stable error identity excludes changing timestamps, latency, and metric readings. */
-export function alertKey(eventType: "opened" | "resolved", payload: Record<string, unknown>): string {
-  const details = (payload.details ?? {}) as Record<string, unknown>;
-  return createHash("sha256").update(JSON.stringify([
-    eventType, payload.incident_type ?? null, payload.probable_cause ?? null,
-    details.error_code ?? null, details.http_status_code ?? null, details.service_name ?? null,
-    details.mount_point ?? null, details.validation_error ?? null
-  ])).digest("hex");
-}
-
 /** Holds each queued issue alert so a condition that clears within one report cycle sends nothing. */
 export const ISSUE_ALERT_CONFIRMATION_MS = 90_000;
 
@@ -27,7 +16,8 @@ export const ISSUE_ALERT_CONFIRMATION_MS = 90_000;
  * Collects issue notifications after a confirmation hold, or a delayed recovery only after a delivered issue alert.
  * Active maintenance suppresses collection. Delivery also rechecks eligibility and independent cooldowns.
  * Caller must hold the agent row lock.
- * Existing identical pending messages are refreshed, never duplicated or rescheduled.
+ * Each agent has at most one waiting message per issue type and event. A repeat updates it with the newest details and never
+ * reschedules it, so a server that invents new errors cannot fill the queue.
  * @param {PoolConnection} connection Caller-owned transaction holding the agent lock.
  * @param {string} projectId Internal project identifier.
  * @param {string|number} incidentId Internal incident identifier.
@@ -64,23 +54,24 @@ export async function queueTelegramNotification(connection: PoolConnection, proj
     }
     nextAttemptAt = now + Number(eligibility[0].telegram_recovery_cooldown_seconds) * 1000;
   }
-  const key = alertKey(eventType, payload);
-  const [pending] = await connection.execute<RowDataPacket[]>(
-    `SELECT id FROM notification_outbox WHERE incident_id = ? AND channel = 'telegram'
-     AND event_type = ? AND status = 'pending' AND is_delete = 0
-     AND (alert_key = ? OR alert_key IS NULL) ORDER BY id LIMIT 1 FOR UPDATE`, [incidentId, eventType, key]
+  // By type and not by incident: every server restart is an incident of its own. The agent lock keeps this row from changing meanwhile.
+  const [waiting] = await connection.execute<RowDataPacket[]>(
+    `SELECT o.id FROM notification_outbox o INNER JOIN incidents i ON i.id = o.incident_id
+     INNER JOIN incidents latest ON latest.agent_id = i.agent_id AND latest.incident_type = i.incident_type
+     WHERE latest.id = ? AND o.channel = 'telegram' AND o.event_type = ? AND o.status = 'pending' AND o.is_delete = 0
+     ORDER BY o.id LIMIT 1`, [incidentId, eventType]
   );
-  if (pending[0]) {
-    await connection.execute("UPDATE notification_outbox SET payload_json = ?, alert_key = ?, updated_at = ? WHERE id = ?",
-      [JSON.stringify(payload), key, now, pending[0].id]);
+  if (waiting[0]) {
+    await connection.execute("UPDATE notification_outbox SET incident_id = ?, payload_json = ?, updated_at = ? WHERE id = ?",
+      [incidentId, JSON.stringify(payload), now, waiting[0].id]);
     return;
   }
   await connection.execute(
     `INSERT INTO notification_outbox
-      (project_id, incident_id, channel, event_type, destination, payload_json, alert_key,
+      (project_id, incident_id, channel, event_type, destination, payload_json,
        status, attempt_count, next_attempt_at, sent_at, last_error, created_at, updated_at, is_delete)
-     VALUES (?, ?, 'telegram', ?, NULL, ?, ?, 'pending', 0, ?, NULL, NULL, ?, ?, 0)`,
-    [projectId, incidentId, eventType, JSON.stringify(payload), key, nextAttemptAt, now, now]
+     VALUES (?, ?, 'telegram', ?, NULL, ?, 'pending', 0, ?, NULL, NULL, ?, ?, 0)`,
+    [projectId, incidentId, eventType, JSON.stringify(payload), nextAttemptAt, now, now]
   );
 }
 

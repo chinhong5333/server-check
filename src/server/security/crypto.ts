@@ -60,7 +60,15 @@ export async function hashPassword(password: string): Promise<string> {
   ].join("$");
 }
 
-export async function verifyPassword(password: string, encoded: string): Promise<boolean> {
+/**
+ * Checks a password against its stored hash.
+ * @param {string|null} encoded Stored hash, or null when no account matched. Null does the same work and fails, so the response time does not show which emails exist.
+ */
+export async function verifyPassword(password: string, encoded: string | null): Promise<boolean> {
+  if (encoded === null) {
+    await hashPassword(password);
+    return false;
+  }
   const [algorithm, n, r, p, saltValue, hashValue] = encoded.split("$");
   if (algorithm !== "scrypt" || !n || !r || !p || !saltValue || !hashValue) return false;
 

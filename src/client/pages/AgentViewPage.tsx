@@ -17,6 +17,9 @@ import { t } from "../i18n";
 const loadDirectory = () => apiFetch<AgentDirectoryProject[]>("/api/v1/agents");
 const needsAttention = (agent: AgentDirectoryEntry) => agent.status !== "healthy";
 
+// Most urgent first, for the counts beside each project name.
+const STATUS_ORDER = ["security_alert", "critical", "warning", "stale", "new", "healthy"] as const satisfies readonly AgentDirectoryEntry["status"][];
+
 const FILTERS: Record<string, (agent: AgentDirectoryEntry) => boolean> = {
   all: () => true,
   attention: needsAttention,
@@ -114,26 +117,29 @@ export function AgentViewPage() {
 
 function DirectoryProject({ project, asOf }: { project: AgentDirectoryProject; asOf: number }) {
   const projectPath = `/projects/${encodeURIComponent(project.id)}`;
-  const attention = project.agents.filter(needsAttention).length;
   return <section className="agent-directory__project" aria-labelledby={`agent-directory-${project.id}`}>
     <div className="agent-directory__heading">
       <div className="entity-name"><h2 id={`agent-directory-${project.id}`}><Link to={projectPath}>{project.name}</Link></h2>
         <MaintenanceIcon maintenance={project.maintenance} /></div>
-      <p>{t(project.agents.length === 1 ? "{0} agent" : "{0} agents", formatCount(project.agents.length))}
-        {attention > 0 ? ` · ${t(attention === 1 ? "{0} needs attention" : "{0} need attention", formatCount(attention))}` : null}</p>
+      <ul className="agent-directory__counts">
+        {STATUS_ORDER.map((status) => {
+          const count = project.agents.filter((agent) => agent.status === status).length;
+          const { icon: Icon, label } = statusConfig[status];
+          return count > 0 ? <li key={status} data-status={status}><Icon aria-hidden="true" />{`${formatCount(count)} ${label}`}</li> : null;
+        })}
+      </ul>
     </div>
-    <ul>
+    <ul className="agent-directory__agents">
       {project.agents.map((agent) => {
         const config = statusConfig[agent.status];
         const cause = agentStateCauseText(agent.status, agent.probable_cause);
         // The spaces keep the link's accessible name readable; the grid ignores them.
         return <li key={agent.id}><Link className="agent-directory__agent" data-status={agent.status} to={`${projectPath}/agents/${encodeURIComponent(agent.id)}`}>
-          <config.icon aria-hidden="true" />
           <span className="agent-directory__name">{agent.server_name}
             {agent.maintenance?.scope === "agent" ? <MaintenanceIcon maintenance={agent.maintenance} /> : null}</span>{" "}
-          <span className="agent-directory__state"><strong>{config.label}</strong>{" "}<span className="agent-directory__cause">{cause}</span></span>{" "}
+          <span className="agent-directory__state"><strong className="status"><config.icon aria-hidden="true" />{config.label}</strong>{" "}<span className="agent-directory__cause">{cause}</span></span>{" "}
           <span className="agent-directory__heartbeat numeric" title={agent.last_heartbeat_at === null ? undefined : new Date(agent.last_heartbeat_at).toISOString()}>
-            {agent.last_heartbeat_at === null ? "—" : formatRelativeTime(agent.last_heartbeat_at, asOf, "narrow")}</span>
+            {agent.last_heartbeat_at === null ? t("Never Reported") : formatRelativeTime(agent.last_heartbeat_at, asOf, "narrow")}</span>
         </Link></li>;
       })}
     </ul>
